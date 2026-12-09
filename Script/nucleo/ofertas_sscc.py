@@ -1160,7 +1160,10 @@ def leer_ofertas_sscc_consolidado(ruta_consolidado, registrar=print, libro=None)
 # LISTADO HORARIO (Cuadro N° 1 de la hoja)
 # ============================================================
 
-COLUMNAS_POR_HORA = (COLUMNA_CENTRAL, "Dia", "Ventana", "Hora", "Oferta completa")
+# Con el Mes (2026-12-09): las horas del ultimo dia del mes anterior
+# (ventana 0) llevan su propio mes y no se confunden con un dia del mes
+# que tenga el mismo numero (el 31 de julio en agosto).
+COLUMNAS_POR_HORA = (COLUMNA_CENTRAL, "Mes", "Dia", "Ventana", "Hora", "Oferta completa")
 
 
 def listado_horario(
@@ -1190,9 +1193,13 @@ def listado_horario(
     filas = []
     filas_antes = {}
     if por_hora_anterior is not None and len(por_hora_anterior):
-        for fila in por_hora_anterior.itertuples(index=False):
-            filas_antes.setdefault(_texto_seguro(fila[0]).upper(), []).append(
-                (_texto_seguro(fila[0]), int(fila[1]), 0, int(fila[3]), int(fila[4]))
+        for central, mes_a, dia, hora, oferta in zip(
+            por_hora_anterior[COLUMNA_CENTRAL], por_hora_anterior["Mes"],
+            por_hora_anterior["Dia"], por_hora_anterior["Hora"],
+            por_hora_anterior["Oferta completa"],
+        ):
+            filas_antes.setdefault(_texto_seguro(central).upper(), []).append(
+                (_texto_seguro(central), int(mes_a), int(dia), 0, int(hora), int(oferta))
             )
     elif ofertas_dia_anterior is not None:
         anterior = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
@@ -1202,7 +1209,9 @@ def listado_horario(
             if h >= inicio_ventana
         )
         for central, oferta in ofertas_dia_anterior.items():
-            filas_antes[central] = [(central, ultimo, 0, h, int(oferta)) for h in horas]
+            filas_antes[central] = [
+                (central, anterior[1], ultimo, 0, h, int(oferta)) for h in horas
+            ]
 
     faltan = {}
     for f in df_resumen_ofertas.attrs.get("faltantes") or []:
@@ -1230,7 +1239,7 @@ def listado_horario(
         esta = clave in en_archivo
         for hora in sorted(_horas_exigidas(anio, mes, dia)):
             filas.append((
-                _texto_seguro(central) or _texto_seguro(nombre), dia,
+                _texto_seguro(central) or _texto_seguro(nombre), mes, dia,
                 dia if hora >= inicio_ventana else dia - 1, hora,
                 1 if esta and hora not in sin else 0,
             ))
@@ -1263,11 +1272,16 @@ def leer_ofertas_por_hora_consolidado(ruta_consolidado):
         and _texto_seguro(crudo.iloc[fila + 1, columna + ancho])
     ):
         ancho += 1
-    if ancho < len(COLUMNAS_POR_HORA):
+    nombres = [_texto_seguro(crudo.iloc[fila + 1, columna + i]) for i in range(ancho)]
+    datos = crudo.iloc[fila + 2:, columna:columna + ancho].set_axis(nombres, axis=1)
+    if not set(COLUMNAS_POR_HORA) - {"Mes"} <= set(nombres):
         return None
-    datos = crudo.iloc[fila + 2:, columna:columna + len(COLUMNAS_POR_HORA)]
-    datos = datos.set_axis(list(COLUMNAS_POR_HORA), axis=1)
     datos = datos[datos["Dia"].map(_es_numero)].reset_index(drop=True)
-    for col in ("Dia", "Ventana", "Hora", "Oferta completa"):
+    if "Mes" not in datos.columns:
+        # Un libro de antes del Mes: sin el, la ventana 0 se reconoce por
+        # su numero (ver ventana_anterior.leer_ofertas_anterior).
+        datos["Mes"] = pd.NA
+    datos = datos[list(COLUMNAS_POR_HORA)]
+    for col in ("Mes", "Dia", "Ventana", "Hora", "Oferta completa"):
         datos[col] = pd.to_numeric(datos[col], errors="coerce")
     return datos

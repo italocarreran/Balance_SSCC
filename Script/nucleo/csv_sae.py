@@ -109,7 +109,7 @@ def _valor_csv(texto):
     return texto
 
 
-def _acumular(df, nombre, anio, datos, verificaciones):
+def _acumular(df, nombre, anio, datos, verificaciones, mes_caso=None):
     """AcumularHojaCSV: suma los pagos de la hoja en datos."""
 
     vacio_mes = df["Mes"].map(
@@ -125,7 +125,10 @@ def _acumular(df, nombre, anio, datos, verificaciones):
         df["Mes"], df["Dia"], df["Hora"], df["Minuto"],
         df["Bloque horario"], df["Configuracion"], pagos.tolist(),
     ):
-        fecha = datetime(anio, int(mes), int(dia)) + timedelta(
+        # Las filas del mes anterior (ventana 0 completa) traen su mes: en
+        # enero, las de diciembre son del año anterior.
+        anio_fila = anio - 1 if mes_caso == 1 and int(mes) == 12 else anio
+        fecha = datetime(anio_fila, int(mes), int(dia)) + timedelta(
             hours=int(hora) - 1, minutes=int(minuto)
         )
         config = str(config).strip()
@@ -171,9 +174,10 @@ def construir_csv_sae(df_ecostos, df_re545, aamm):
 
     aamm = validar_aamm(aamm)
     anio = 2000 + int(aamm[:2])
+    mes_caso = int(aamm[2:])
     datos, verificaciones = {}, []
-    _acumular(df_ecostos, HOJA_CALCULO_ECOSTOS, anio, datos, verificaciones)
-    _acumular(df_re545, HOJA_CALCULO_RE545, anio, datos, verificaciones)
+    _acumular(df_ecostos, HOJA_CALCULO_ECOSTOS, anio, datos, verificaciones, mes_caso)
+    _acumular(df_re545, HOJA_CALCULO_RE545, anio, datos, verificaciones, mes_caso)
 
     claves = sorted(
         datos,
