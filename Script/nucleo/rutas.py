@@ -13,7 +13,7 @@ from .parametros import (
     ARCHIVO_REGISTRO, ARCHIVO_SALIDA_ANTIGUO, CARPETA_AUXILIARES,
     CARPETA_CMG, CARPETA_LOG, PREFIJO_CSV_SAE, PREFIJO_SALIDA,
     CARPETA_DB_SUBASTAS, CARPETA_FD_FMA,
-    CARPETA_MEDIDAS, CARPETA_OFERTAS, CARPETA_PRORRATA_RETIROS,
+    CARPETA_MEDIDAS, CARPETA_MES_ANTERIOR, CARPETA_OFERTAS, CARPETA_PRORRATA_RETIROS,
     CARPETA_SUBASTAS,
     CARPETA_TRABAJO_MEDIDAS, EXTENSIONES_EXCEL, PATRON_AAMM,
     PATRON_NOMBRE_OFERTAS, PATRON_NOMBRE_SSCC_DESEMPENO,
@@ -161,6 +161,7 @@ def resolver_rutas(carpeta_base, aamm=None):
         "medidas_dir": medidas_dir,
         "auxiliares_dir": auxiliares_dir,
         "ofertas_dir": ofertas_dir,
+        "mes_anterior_dir": raiz / CARPETA_MES_ANTERIOR,
         "cmg_dir": cmg_dir,
         "sscc_desempeno_dir": fd_fma_dir,
         "subastas_dir": subastas_dir,
@@ -482,6 +483,34 @@ def buscar_soc(medidas_dir, aamm):
     return candidatos[0]
 
 
+def _candidatos_excel(carpeta, patron, desde_inicio=False):
+    """Los Excel de 'carpeta' cuyo nombre contiene (o empieza con) 'patron'."""
+
+    carpeta = Path(carpeta)
+
+    if not carpeta.is_dir():
+        return []
+
+    patron = patron.lower()
+
+    def coincide(nombre):
+        nombre = nombre.lower()
+        return nombre.startswith(patron) if desde_inicio else patron in nombre
+
+    return [
+        archivo
+        for archivo in carpeta.iterdir()
+        if archivo.is_file()
+        and not archivo.name.startswith("~$")
+        and archivo.suffix.lower() in EXTENSIONES_EXCEL
+        and coincide(archivo.stem)
+    ]
+
+
+def _mas_reciente(candidatos):
+    return max(candidatos, key=lambda a: a.stat().st_mtime) if candidatos else None
+
+
 def _buscar_archivo_excel_mas_reciente(carpeta, patron, desde_inicio=False):
     """
     Busca en 'carpeta' el archivo Excel (EXTENSIONES_EXCEL) mas
@@ -495,41 +524,107 @@ def _buscar_archivo_excel_mas_reciente(carpeta, patron, desde_inicio=False):
     eligen automaticamente el mas reciente (a diferencia del SoC).
     """
 
-    carpeta = Path(carpeta)
+    return _mas_reciente(_candidatos_excel(carpeta, patron, desde_inicio))
 
-    if not carpeta.is_dir():
+
+# (ruta, mtime, tamano) -> (anio, mes) o None. La ventana revisa el arbol
+# seguido: cada archivo de ofertas se abre una sola vez mientras no cambie.
+_MES_DE_OFERTAS = {}
+
+
+def mes_de_archivo_ofertas(ruta):
+    """
+    El (anio, mes) que trae un archivo *OfertasSSCC* en sus columnas B
+    (Año) y C (Mes), mirando las primeras filas de su primera hoja. None
+    si no se puede leer o no trae fechas.
+    """
+
+    ruta = Path(ruta)
+    try:
+        estado = ruta.stat()
+    except OSError:
         return None
+    clave = (str(ruta), estado.st_mtime, estado.st_size)
+    if clave in _MES_DE_OFERTAS:
+        return _MES_DE_OFERTAS[clave]
 
-    patron = patron.lower()
+    from collections import Counter
 
-    def coincide(nombre):
-        nombre = nombre.lower()
-        return nombre.startswith(patron) if desde_inicio else patron in nombre
+    from .lector import leer_excel
 
-    candidatos = [
-        archivo
-        for archivo in carpeta.iterdir()
-        if archivo.is_file()
-        and not archivo.name.startswith("~$")
-        and archivo.suffix.lower() in EXTENSIONES_EXCEL
-        and coincide(archivo.stem)
-    ]
+    resultado = None
+    try:
+        hojas = leer_excel(ruta, sheet_name=None, header=None, nrows=300)
+        cuenta = Counter()
+        for df in hojas.values():
+            if df.shape[1] < 3:
+                continue
+            for anio, mes in zip(df.iloc[1:, 1], df.iloc[1:, 2]):
+                try:
+                    anio_i, mes_i = int(float(anio)), int(float(mes))
+                except (TypeError, ValueError):
+                    continue
+                if 2000 <= anio_i <= 2100 and 1 <= mes_i <= 12:
+                    cuenta[(anio_i, mes_i)] += 1
+            if cuenta:
+                break
+        if cuenta:
+            resultado = cuenta.most_common(1)[0][0]
+    except Exception:  # noqa: BLE001 - archivo vacio, abierto o roto
+        resultado = None
+    _MES_DE_OFERTAS[clave] = resultado
+    return resultado
 
-    if not candidatos:
-        return None
 
-    return max(candidatos, key=lambda a: a.stat().st_mtime)
+def mes_anterior(anio, mes):
+    """(2026, 11) -> (2026, 10); (2027, 1) -> (2026, 12)."""
+
+    return (anio - 1, 12) if mes == 1 else (anio, mes - 1)
 
 
-def buscar_archivo_ofertas(ofertas_dir):
+def buscar_archivo_ofertas(ofertas_dir, anio=None, mes=None):
     """
     Replica OSSCC_BuscarArchivoOfertas: busca dentro de Ofertas/
     cualquier archivo Excel cuyo nombre contenga "OfertasSSCC".
+
+    Con anio y mes (2026-12-09): si en Ofertas/ quedo tambien el de otro
+    mes (p. ej. el del mes anterior), se elige el que trae ese mes
+    adentro; si ninguno lo trae, el
+    mas nuevo de los que no son del mes anterior (como antes: el periodo
+    distinto se avisa al construir la hoja).
     """
 
-    return _buscar_archivo_excel_mas_reciente(
-        ofertas_dir, PATRON_NOMBRE_OFERTAS
+    candidatos = _candidatos_excel(ofertas_dir, PATRON_NOMBRE_OFERTAS)
+    if anio is None or mes is None or len(candidatos) <= 1:
+        return _mas_reciente(candidatos)
+
+    del_mes = [c for c in candidatos if mes_de_archivo_ofertas(c) == (anio, mes)]
+    if del_mes:
+        return _mas_reciente(del_mes)
+    anterior = mes_anterior(anio, mes)
+    return _mas_reciente(
+        [c for c in candidatos if mes_de_archivo_ofertas(c) != anterior]
     )
+
+
+# La fila del arbol del 11_ del mes anterior (estructura.py) y las tareas
+# que lo usan sin exigirlo (vigencia.USOS_OPCIONALES).
+ID_FILA_MES_ANTERIOR = "mes_anterior_11"
+TAREAS_MES_ANTERIOR = (
+    "consolidado:ofertas_sscc", "pagos:ecostos", "pagos:re545",
+    "pagos:prorrata_retiros",
+)
+
+
+def buscar_11_anterior(mes_anterior_dir, anio, mes):
+    """
+    El 11_PAGOS_BESS_<AAMM del mes anterior>*.xlsx de la carpeta
+    'Mes anterior/' (el mas nuevo si hay varios), o None.
+    """
+
+    anio_a, mes_a = mes_anterior(anio, mes)
+    prefijo = f"{PREFIJO_SALIDA}{anio_a % 100:02d}{mes_a:02d}".lower()
+    return _mas_reciente(_candidatos_excel(mes_anterior_dir, prefijo, desde_inicio=True))
 
 
 def buscar_archivo_sscc_desempeno(carpeta):

@@ -849,9 +849,21 @@ def _ajuste_ventanas_cambio_hora(anio, mes, inicio_ventana):
     return ajuste
 
 
+def cuartos_dia_anterior(anio, mes, inicio_ventana=INICIO_VENTANA):
+    """
+    Cuartos de hora del ultimo dia del mes anterior que caen en la ventana
+    0 del mes (los periodos desde inicio_ventana): 60 un dia normal.
+    """
+
+    anterior = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
+    ultimo = calendar.monthrange(*anterior)[1]
+    horas = _horas_exigidas(anterior[0], anterior[1], ultimo)
+    return 4 * sum(1 for h in horas if h >= inicio_ventana)
+
+
 def construir_resumen_ventana_oferta(
     clave, ventana, oferta_r, inicio_ventana=INICIO_VENTANA, registrar=print,
-    anio=None, mes=None,
+    anio=None, mes=None, ofertas_dia_anterior=None,
 ):
     """
     Replica Resumir_Medidores_Central_Ventana_Oferta_Completa.
@@ -867,6 +879,14 @@ def construir_resumen_ventana_oferta(
     en septiembre la ventana del 5 al 6 (23 horas) nunca llegaba a 96 y
     ninguna central quedaba completa: su energia se iba entera a Calculo
     E Costos y RE545 quedaba sin energia almacenada en esa ventana.
+
+    ofertas_dia_anterior ({central en mayusculas: 0/1}, del 11_ del mes
+    anterior, ver ventana_anterior.leer_ofertas_anterior; desde
+    PRIMER_MES_VENTANA_0_COMPLETA): la
+    ventana 0 es la ultima ventana del mes anterior, completa. Espera
+    tambien los cuartos del ultimo dia del mes anterior desde
+    inicio_ventana (60), que se suman a su Oferta si ese dia la central
+    tuvo oferta completa: queda Completa solo con los dos dias.
 
     Devuelve un DataFrame con columnas Central, Ventana T, Oferta,
     Completa.
@@ -910,6 +930,20 @@ def construir_resumen_ventana_oferta(
         registrar(
             f"  Cambio de hora: la ventana {numero} espera "
             f"{cuartos:+d} cuartos de hora ofertados."
+        )
+
+    if ofertas_dia_anterior is not None and anio and mes:
+        # La ventana 0 trae tambien el ultimo dia del mes anterior.
+        cuartos_antes = cuartos_dia_anterior(anio, mes, inicio_ventana)
+        oferta_esperada_inicial += cuartos_antes
+        cero = resumen["Ventana T"].abs() < 1e-6
+        antes = resumen.loc[cero, "Central"].map(
+            lambda c: ofertas_dia_anterior.get(str(c).strip().upper(), 0)
+        )
+        resumen.loc[cero, "Oferta"] = resumen.loc[cero, "Oferta"] + antes * cuartos_antes
+        registrar(
+            f"  Ventana 0 completa: espera {oferta_esperada_inicial} cuartos "
+            f"({cuartos_antes} del ultimo dia del mes anterior)."
         )
 
     def oferta_esperada(v):
@@ -1129,7 +1163,10 @@ def leer_ofertas_sscc_consolidado(ruta_consolidado, registrar=print, libro=None)
 COLUMNAS_POR_HORA = (COLUMNA_CENTRAL, "Dia", "Ventana", "Hora", "Oferta completa")
 
 
-def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO_VENTANA):
+def listado_horario(
+    df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO_VENTANA,
+    por_hora_anterior=None, ofertas_dia_anterior=None,
+):
     """
     Una fila por central, dia y hora del mes: Central, Dia, Ventana, Hora
     (periodo 1..24) y Oferta completa (1 si esa hora tiene ofertados TODOS
@@ -1141,7 +1178,31 @@ def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO
     del dia anterior si no. Se ve asi que la oferta completa del dia (que
     pide todas sus horas en 1) afecta a las dos ventanas que usan ese dia.
     Solo informa: el calculo no lo lee.
+
+    Con el mes anterior (ventana 0 completa, ver
+    construir_resumen_ventana_oferta) cada central parte con las horas de
+    su ultimo dia desde inicio_ventana: Dia = ese dia (31 de octubre en
+    noviembre), Ventana 0. Salen del Cuadro N° 1 del 11_ anterior
+    (por_hora_anterior); si ese libro no lo trae, de la oferta del dia
+    (ofertas_dia_anterior) en todas las horas.
     """
+
+    filas = []
+    filas_antes = {}
+    if por_hora_anterior is not None and len(por_hora_anterior):
+        for fila in por_hora_anterior.itertuples(index=False):
+            filas_antes.setdefault(_texto_seguro(fila[0]).upper(), []).append(
+                (_texto_seguro(fila[0]), int(fila[1]), 0, int(fila[3]), int(fila[4]))
+            )
+    elif ofertas_dia_anterior is not None:
+        anterior = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
+        ultimo = calendar.monthrange(*anterior)[1]
+        horas = sorted(
+            h for h in _horas_exigidas(anterior[0], anterior[1], ultimo)
+            if h >= inicio_ventana
+        )
+        for central, oferta in ofertas_dia_anterior.items():
+            filas_antes[central] = [(central, ultimo, 0, h, int(oferta)) for h in horas]
 
     faltan = {}
     for f in df_resumen_ofertas.attrs.get("faltantes") or []:
@@ -1154,11 +1215,16 @@ def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO
     centrales = (
         df_wxy[COLUMNA_CENTRAL] if COLUMNA_CENTRAL in df_wxy else df_wxy["Nombre"]
     )
-    filas = []
     for nombre, central, dia in zip(df_wxy["Nombre"], centrales, df_wxy["Dia"]):
         if pd.isna(dia):
             continue
         dia = int(dia)
+        if dia == 1:
+            nombre_central = _texto_seguro(central) or _texto_seguro(nombre)
+            filas.extend(
+                (nombre_central, *resto[1:])
+                for resto in filas_antes.get(nombre_central.upper(), ())
+            )
         clave = (_normalizar_nombre_clave(nombre), dia)
         sin = faltan.get(clave, set())
         esta = clave in en_archivo
@@ -1169,3 +1235,39 @@ def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO
                 1 if esta and hora not in sin else 0,
             ))
     return pd.DataFrame(filas, columns=list(COLUMNAS_POR_HORA))
+
+
+def leer_ofertas_por_hora_consolidado(ruta_consolidado):
+    """
+    El Cuadro N° 1 (listado horario) de la hoja Ofertas SSCC de un 11_, o
+    None si el libro no lo trae (es de antes del 2026-11-20).
+    """
+
+    try:
+        crudo = leer_excel(ruta_consolidado, sheet_name=HOJA_OFERTAS_SSCC, header=None)
+    except ValueError:
+        return None
+    if crudo.empty:
+        return None
+    fila = fila_de_titulos(crudo)
+    columna = next(
+        (c for c in range(crudo.shape[1])
+         if _texto_seguro(crudo.iloc[fila, c]) == TITULO_OFERTAS_POR_HORA),
+        None,
+    )
+    if columna is None:
+        return None
+    ancho = 0
+    while (
+        columna + ancho < crudo.shape[1]
+        and _texto_seguro(crudo.iloc[fila + 1, columna + ancho])
+    ):
+        ancho += 1
+    if ancho < len(COLUMNAS_POR_HORA):
+        return None
+    datos = crudo.iloc[fila + 2:, columna:columna + len(COLUMNAS_POR_HORA)]
+    datos = datos.set_axis(list(COLUMNAS_POR_HORA), axis=1)
+    datos = datos[datos["Dia"].map(_es_numero)].reset_index(drop=True)
+    for col in ("Dia", "Ventana", "Hora", "Oferta completa"):
+        datos[col] = pd.to_numeric(datos[col], errors="coerce")
+    return datos

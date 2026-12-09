@@ -440,3 +440,70 @@ def barras_desde_resumen_bess(resumen_bess):
         )
 
     return barras
+
+
+# ============================================================
+# EL 11_ DEL MES ANTERIOR (ventana 0 completa)
+# ============================================================
+
+def traer_11_anterior(carpeta_base, aamm, origen, registrar=print, progreso=None):
+    """
+    Copia el 11_PAGOS_BESS del mes anterior a <BESS>/Mes anterior/ (boton
+    "Traer" de su fila). 'origen' es la carpeta del balance Definitivo de
+    ese mes (se toma su 11_) o el archivo mismo. Reemplaza lo que hubiera
+    en la carpeta: queda uno solo. Devuelve la ruta copiada.
+    """
+
+    import shutil
+
+    from .rutas import (
+        buscar_11_anterior, mes_anterior, nombre_salida, periodo_desde_aamm,
+        raiz_bess,
+    )
+
+    aamm = validar_aamm(aamm)
+    anio, mes = periodo_desde_aamm(aamm)
+    anio_a, mes_a = mes_anterior(anio, mes)
+    aamm_a = f"{anio_a % 100:02d}{mes_a:02d}"
+    rutas = resolver_rutas(carpeta_base, aamm)
+
+    origen = Path(origen)
+    if origen.is_dir():
+        # Sin resolver_rutas: no hay que tocar nada en la carpeta de otro
+        # balance (resolver_rutas renombra archivos de antes).
+        archivo = raiz_bess(origen) / nombre_salida(aamm_a)
+        if not archivo.is_file():
+            archivo = buscar_11_anterior(raiz_bess(origen), anio, mes) or archivo
+    else:
+        archivo = origen
+    if not archivo.is_file():
+        raise ErrorEntrada(
+            f"No se encontro el 11_PAGOS_BESS_{aamm_a} en {origen}."
+        )
+    if aamm_a not in archivo.stem:
+        raise ErrorEntrada(
+            f"{archivo.name} no es del mes anterior ({aamm_a})."
+        )
+
+    destino_dir = rutas["mes_anterior_dir"]
+    destino_dir.mkdir(parents=True, exist_ok=True)
+    if progreso:
+        progreso(10)
+
+    viejo = buscar_11_anterior(destino_dir, anio, mes)
+    destino = destino_dir / archivo.name
+    registrar(f"Copiando {archivo} a {destino_dir}...")
+    try:
+        shutil.copy2(archivo, destino)
+    except OSError as error:
+        raise ErrorEntrada(f"No se pudo copiar {archivo.name}: {error}") from error
+    if viejo is not None and viejo != destino:
+        try:
+            viejo.unlink()
+        except OSError:
+            registrar(f"  [AVISO] no se pudo borrar {viejo.name}: queda el mas nuevo.")
+
+    if progreso:
+        progreso(100)
+    registrar(f"Listo: {destino}")
+    return destino

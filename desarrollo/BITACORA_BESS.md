@@ -18,12 +18,11 @@ Desde 2026-10-06 la bitácora está separada en dos: esta, del BESS (`Balance_BE
   así "por ahora" (el usuario lo va a confirmar). Confirmado (2026-11-19):
   una hora reemplazada no se paga (`QUITAR_REEMPLAZADAS = True`).
 
-- **Ventanas completas (2026-11-18 (4)):** desde noviembre 2026 la ventana
-  0 de cada mes tiene que calcularse completa (24 h) con las últimas horas
-  del mes anterior (energía, SoC, CMg, reserva, FD, FMA, ofertas): falta
-  definir de dónde se traen (¿el 11_ del mes anterior, Definitivo o última
-  reliquidación?) y programarlo. Octubre 2026 ya deja su última ventana
-  pendiente.
+- **Ventanas completas (2026-11-18 (4), hecho 2026-12-09 (2)):** desde
+  noviembre 2026 la ventana 0 sale completa con el 11_ Definitivo del mes
+  anterior en `BESS/Mes anterior/`. Falta: correr noviembre real en
+  Windows (boton Traer -> 11_ de octubre; regenerar Ofertas SSCC, E Costos,
+  RE545 y PRORRATA_RETIROS) y ver la fila nueva y su boton en la ventana.
 - **Obs. O2026-0052689, AES (2026-11-18 (8)):** pendiente, probablemente
   no se acoge. `C2_SOLO_INYECCION` queda en False (cálculo de siempre); en
   octubre la regla daba +$77 MM en RE545. Notas en `docs/Obs_O2026-0052689_*`.
@@ -7346,3 +7345,85 @@ BESS) y "que la salida de CRA tenga el mismo formato que [...] los SAE".
 - `tests/test_cra_medidas.py` (6): los ejemplos del usuario, mal escritos,
   la hoja expandida, Medidas_SAE sumando los dos paños y Medidas_CRA con el
   formato del SAE. 582 pruebas.
+
+## 2026-12-09 — Ofertas SSCC: la ventana 0 es la última ventana del mes anterior, completa
+
+- Pedido del usuario: "en octubre fue parcial [...] para noviembre tiene
+  que tomar la última ventana de octubre y dejar pendiente la última
+  ventana de noviembre [...] las ofertas de octubre van a estar en la misma
+  carpeta donde están las ofertas de noviembre".
+- `parametros.PRIMER_MES_VENTANA_0_COMPLETA = (2026, 11)`. Octubre 2026
+  sigue con su ventana 0 parcial; la última ventana del mes sigue pendiente
+  (`VENTANA_FINAL_PENDIENTE`, sin cambios).
+- `rutas`: con dos *OfertasSSCC* en `Ofertas/` cada uno se reconoce por el
+  año y mes que trae adentro (columnas B y C, `mes_de_archivo_ofertas`, con
+  memoria por fecha del archivo), no por el nombre ni por cuál es más
+  nuevo. `buscar_archivo_ofertas(carpeta, anio, mes)` toma el del mes;
+  `buscar_archivo_ofertas_anterior` el del mes anterior.
+- `construir_resumen_ventana_oferta(..., ofertas_dia_anterior=)`: la
+  ventana 0 espera 96 cuartos (36 del día 1 + 60 del último día del mes
+  anterior, de la hora 10 a la 24) y suma a su Oferta los 60 si ese día la
+  central tuvo oferta completa (`ofertas_ultimo_dia_anterior`, homologado
+  con el Diccionario igual que el mes). Completa solo con los dos días. La
+  oferta completa sigue siendo del DÍA: si al 31 le falta la hora 3, la
+  ventana 0 tampoco queda completa. De ahí sale T de Medidores y la
+  "Oferta Completa" (AY) de RE545, sin otros cambios.
+- Cuadro N° 1 (listado horario): cada central parte con las horas 10-24
+  del último día del mes anterior (Dia 31, Ventana 0 en noviembre).
+- Sin el archivo del mes anterior: aviso en la hoja y la ventana 0 se
+  evalúa como antes (solo el día 1). En el árbol, fila `ofertas_anterior`
+  dentro de `Ofertas/` ("pendiente" sin él, no bloquea); si cambia después
+  de armar la hoja Ofertas SSCC, la deja desactualizada (vigencia).
+- Solo ofertas: la energía, SoC, CMg, etc. de la ventana 0 siguen siendo
+  las del mes (pendiente abierto).
+
+**Verificación:** `test_ofertas_ventana_0.py` (10). Suite: 591 OK (59
+saltadas por falta de tkinter).
+
+## 2026-12-09 (2) — Ventana 0 completa con el 11_ del mes anterior (energía, SoC, CMg, Subastas, FD, FMA, ofertas y prorrata)
+
+- Pedido del usuario: "sacar el FMA, el FD, el SoC y todo lo demás del otro
+  lado [...] que lo único que tenga que tomar el código sea el último
+  archivo 11". Decisiones (preguntadas): el 11_ va en `BESS/Mes anterior/`
+  con un botón "Traer" en la jerarquía que trae el **Definitivo** del mes
+  anterior; la plata de los cuartos del mes anterior se reparte con la
+  **prorrata de ese mes** (Cuadro N° 2 de su PRORRATA_RETIROS).
+- Revisado el 11_ de un mes: ya trae todo lo de su última ventana aunque
+  no la pague (Medidores con sus filas y SoC, la oferta completa por día
+  con el último día en el Cuadro N° 2 de Ofertas SSCC, CMg, Subastas, FD y
+  FMA del mes entero, y la prorrata de todos los cuartos). No hizo falta
+  cambiar el mes anterior: solo el Cuadro N° 3 la saca (pedido del
+  2026-11-19) y ese cuadro no se usa acá.
+- `Script/nucleo/ventana_anterior.py` (nuevo). Las filas del último día
+  desde la hora 10 entran al principio de cada central como ventana 0. Sus
+  horas y cuartos del mes se corren hacia atrás (la última hora del mes
+  anterior queda en Hora Mes 0 y su último cuarto en Bloque horario 0; el
+  31-10 de 10:00 a 24:00 queda en -59..0); Año, Mes, Día y Hora quedan los
+  de verdad. Así cruzan solas con el CMg (barra + cuarto), Subastas
+  (Hora_mes), FD (Hora Mes + unidad, con su id rehecho), FMA (fecha y
+  hora) y la prorrata (cuarto).
+- `proceso._con_ventana_anterior` (Calculo E Costos y RE545): R y T de
+  esas filas salen de la oferta del último día del 11_ anterior y de la
+  ventana 0 del Cuadro N° 3 del mes. `_con_prorrata_anterior`: los cuartos
+  <= 0 se reparten con la prorrata del 11_ anterior.
+- `calcular_w_x` (Bloque ordenado): con esas filas al principio, el primer
+  bloque arranca en 1 (antes tomaba la Hora de la primera fila).
+- Ofertas SSCC: la oferta del último día ya no sale del *OfertasSSCC* del
+  mes anterior (entrada 2026-12-09) sino del 11_ anterior (Cuadro N° 2; el
+  Cuadro N° 1 da sus horas para el listado horario). Se quitó la búsqueda
+  del archivo de ofertas anterior y su fila del árbol.
+- Árbol: `BESS/Mes anterior/` y la fila `mes_anterior_11` con botón
+  "Traer" (`traer_11_anterior`: busca la carpeta anotada del Definitivo del
+  mes anterior; si no la hay, pide elegir el archivo). No bloquea. Si
+  cambia, deja desactualizadas Ofertas SSCC, E Costos, RE545 y
+  PRORRATA_RETIROS (vigencia). El manifiesto anota el 11_ usado.
+- Sin el 11_ anterior: aviso y la ventana 0 queda solo con las horas del
+  mes (como antes).
+
+**Verificación:** `test_ofertas_ventana_0.py` (11): con dos 11_ sintéticos
+(octubre día 31, noviembre días 1-2, días iguales) la ventana 0 queda
+idéntica a la ventana 1 en RE545 (EalmT 11.520, reservas 24.000, Edisp
+24.000; sin octubre: 0 / 9.000 / 9.000); 60 filas del 31-10 en las dos
+hojas, al principio y con su CMg; concilia; la prorrata reparte esos
+cuartos con las empresas de octubre. Suite: 592 OK (59 saltadas por falta
+de tkinter). Falta la ventana en Windows y un mes real.

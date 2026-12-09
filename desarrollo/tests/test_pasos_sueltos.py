@@ -237,7 +237,7 @@ class TestOfertasSola(unittest.TestCase):
             recibido = {}
 
             def ofertas_falsas(df_medidores, archivo, diccionario, anio, mes,
-                               registrar=print):
+                               registrar=print, **_otros):
                 recibido["filas"] = len(df_medidores)
                 recibido["periodo"] = (anio, mes)
                 return (

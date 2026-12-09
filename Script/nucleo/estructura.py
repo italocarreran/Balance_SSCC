@@ -21,14 +21,16 @@ from .parametros import (
     HOJA_COMPENSACION_CENTRAL, HOJA_DICCIONARIO, HOJA_FD, HOJA_FMA,
     HOJA_MEDIDORES, HOJA_OFERTAS_SSCC, HOJA_PRORRATA_RETIROS,
     HOJA_RESUMEN, HOJA_RESUMEN_BESS, HOJA_SUBASTAS, ORDEN_HOJAS_SALIDA,
+    PRIMER_MES_VENTANA_0_COMPLETA,
     PROBLEMA_NO_ENCONTRADO, PROBLEMA_SIN_INFORMACION,
 )
 from .origenes import origen as origen_de
 from .prorrata_retiros import buscar_archivo_prorrata
 from .reasignaciones import ID_FILA_REASIGNACIONES, buscar_archivo_reasignaciones
 from .rutas import (
-    buscar_archivo_ofertas, buscar_archivo_sscc_desempeno,
-    buscar_soc, resolver_rutas, validar_aamm,
+    ID_FILA_MES_ANTERIOR, buscar_11_anterior, buscar_archivo_ofertas,
+    buscar_archivo_sscc_desempeno,
+    buscar_soc, mes_anterior, periodo_desde_aamm, resolver_rutas, validar_aamm,
 )
 from .utiles import ErrorEntrada, normalizar
 
@@ -542,7 +544,8 @@ def revisar_estructura(carpeta_base, aamm=None):
         ruta=rutas["ofertas_dir"], es_carpeta=True,
     )
 
-    archivo_ofertas = buscar_archivo_ofertas(rutas["ofertas_dir"])
+    periodo = periodo_desde_aamm(aamm_valido) if aamm_valido else (None, None)
+    archivo_ofertas = buscar_archivo_ofertas(rutas["ofertas_dir"], *periodo)
     rutas["ofertas"] = archivo_ofertas
 
     if archivo_ofertas:
@@ -561,6 +564,41 @@ def revisar_estructura(carpeta_base, aamm=None):
                 ruta=rutas["ofertas_dir"], es_carpeta=True,
             )
         )
+
+    # ---- Mes anterior/ --------------------------------------------
+    # El 11_ (Definitivo) del mes anterior: de el sale toda la ultima
+    # ventana de ese mes, que aqui es la ventana 0 (ver ventana_anterior.py).
+    # No bloquea: sin el, la ventana 0 va solo con las horas del mes y se
+    # avisa. Lo trae el boton "Traer" de la fila.
+    rutas["once_anterior"] = None
+    if periodo[0] and periodo >= PRIMER_MES_VENTANA_0_COMPLETA:
+        anio_antes, mes_antes = mes_anterior(*periodo)
+        aamm_antes = f"{anio_antes % 100:02d}{mes_antes:02d}"
+        carpeta_antes = rutas["mes_anterior_dir"]
+        filas.append(_fila(
+            "mes_anterior_dir", _carpeta(rutas, "mes_anterior_dir"), 0,
+            "ok" if carpeta_antes.is_dir() else "pendiente",
+            "" if carpeta_antes.is_dir() else "la crea el boton Traer",
+            ruta=carpeta_antes if carpeta_antes.is_dir() else rutas["raiz_bess"],
+            es_carpeta=True,
+        ))
+        archivo_antes = buscar_11_anterior(carpeta_antes, *periodo)
+        rutas["once_anterior"] = archivo_antes
+        if archivo_antes:
+            filas.append(_fila(
+                ID_FILA_MES_ANTERIOR, archivo_antes.name, 1, "ok",
+                f"de aqui sale la ultima ventana de {anio_antes}-{mes_antes:02d} "
+                f"(ventana 0 de este mes)",
+                ruta=archivo_antes,
+            ))
+        else:
+            filas.append(_fila(
+                ID_FILA_MES_ANTERIOR, f"11_PAGOS_BESS_{aamm_antes}.xlsx", 1,
+                "pendiente",
+                "Traer: el Definitivo del mes anterior; la ventana 0 es su "
+                "ultima ventana",
+                ruta=carpeta_antes, es_carpeta=True,
+            ))
 
     # ---- Cmg/ -----------------------------------------------------
     # Dos archivos, en orden de uso: primero se trae el CSV 15-minutal

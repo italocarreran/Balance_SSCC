@@ -120,7 +120,9 @@ from .rutas import (
     carpeta_corresponde_al_periodo, nombre_caso_sugerido,
     periodo_desde_aamm, periodos_en_el_nombre,
     resolver_rutas, validar_aamm, nombre_salida, nombre_csv_sae,
+    ID_FILA_MES_ANTERIOR, buscar_11_anterior, mes_anterior,
 )
+from .parametros import CARPETA_MES_ANTERIOR, PRIMER_MES_VENTANA_0_COMPLETA
 from .bloqueo import (
     ARCHIVO_BLOQUEO, bloquear, desbloquear, esta_bloqueado, info_bloqueo,
 )
@@ -272,7 +274,7 @@ from .orquestador import (
 )
 from .traer import (
     barras_desde_resumen_bess, generar_cmg, generar_fma, traer_csv_cmg,
-    traer_fd, traer_subastas, consolidar_subastas,
+    traer_fd, traer_subastas, consolidar_subastas, traer_11_anterior,
 )
 from .medidas_sae import (
     _resumir_diagnostico_medidas, generar_medidas_sae,
@@ -337,6 +339,8 @@ __all__ = [
     "buscar_soc", "periodo_desde_aamm", "resolver_rutas",
     "SUBCARPETAS_CASO", "crear_estructura_caso", "nombre_caso_sugerido",
     "CARPETAS_PROPIAS", "faltan_subcarpetas", "raiz_bess",
+    "ID_FILA_MES_ANTERIOR", "buscar_11_anterior", "mes_anterior",
+    "CARPETA_MES_ANTERIOR", "PRIMER_MES_VENTANA_0_COMPLETA",
     "ARCHIVO_BLOQUEO", "bloquear", "desbloquear", "esta_bloqueado",
     "info_bloqueo",
     "subcarpetas_del_caso", "CARPETA_BESS",
@@ -422,6 +426,6 @@ __all__ = [
     "_escribir_encabezados_grupo", "_escribir_tabla_con_titulo",
     "escribir_pagos_bess", "escribir_salida", "generar_consolidado",
     "generar_pagos_bess", "barras_desde_resumen_bess", "generar_cmg",
-    "generar_fma", "traer_csv_cmg", "traer_fd", "traer_subastas", "consolidar_subastas",
+    "generar_fma", "traer_csv_cmg", "traer_fd", "traer_subastas", "consolidar_subastas", "traer_11_anterior",
     "_resumir_diagnostico_medidas", "generar_medidas_sae",
 ]

@@ -21,12 +21,30 @@ INICIO_VENTANA = 10
 # Observacion O2026-0052718 (Tamakaya), acogida el 2026-11-18: la RE545
 # paga "las ventanas cuyo término haya ocurrido dentro del periodo de
 # facturación". Octubre 2026 es el primer mes: su ventana 0 queda parcial
-# (septiembre ya pago su parte final). Que la ventana 0 de los meses
-# siguientes se calcule completa con las horas del mes anterior queda
-# para despues. Vale para Calculo E Costos y Calculo RE545.
+# (septiembre ya pago su parte final). Desde noviembre la ventana 0 es
+# esa ventana pendiente y se calcula completa con el 11_ del mes anterior
+# (ver PRIMER_MES_VENTANA_0_COMPLETA). Vale para Calculo E Costos y
+# Calculo RE545.
 # Desde 2026-11-19 esa ventana tampoco sale en el resumen de la hoja
 # Ofertas SSCC (construir_resumen_ventana_oferta).
 VENTANA_FINAL_PENDIENTE = True
+
+# Desde este mes la ventana 0 es la ultima ventana del mes anterior, que
+# quedo pendiente alla: se paga completa (24 h). Pedido del usuario
+# (2026-12-09): "para noviembre tiene que tomar la ultima ventana de
+# octubre y dejar pendiente la ultima ventana de noviembre". Sus horas
+# del ultimo dia del mes anterior (desde INICIO_VENTANA) salen del 11_ de
+# ese mes (CARPETA_MES_ANTERIOR). Octubre 2026 (el primer mes) sigue con
+# su ventana 0 parcial.
+PRIMER_MES_VENTANA_0_COMPLETA = (2026, 11)
+
+# Donde va la copia del 11_PAGOS_BESS del mes anterior (su Definitivo): de
+# ahi sale TODO lo de la ultima ventana de ese mes -Medidores (energia y
+# SoC), ofertas, CMg, Subastas, FD, FMA y la prorrata de retiros- para
+# calcular completa la ventana 0 (ver ventana_anterior.py). Pedido del
+# usuario (2026-12-09): "que lo unico que tenga que tomar el codigo sea
+# el ultimo archivo 11". La trae el boton "Traer" de su fila.
+CARPETA_MES_ANTERIOR = "Mes anterior"
 
 # Umbral de la columna O. La planilla usa 6%.
 UMBRAL_SOC = 0.06
