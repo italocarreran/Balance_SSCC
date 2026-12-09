@@ -977,7 +977,9 @@ def _con_prorrata_anterior(
         )
         return fuente_prorrata, None
 
-    antes = ventana_anterior.leer_prorrata_anterior(ruta, pedidos, registrar=registrar)
+    antes = ventana_anterior.leer_prorrata_anterior(
+        ruta, pedidos, registrar=registrar, anio=anio, mes=mes,
+    )
     unida = pd.concat([antes, fuente_prorrata], ignore_index=True)
     return unida, ruta
 

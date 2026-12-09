@@ -42,6 +42,8 @@ from .parametros import (
 )
 from .utiles import ErrorEntrada, _texto_seguro
 
+ID_ALERTA_CALENDARIO = "VAN-001"
+
 
 TITULO_PRORRATA_DETALLE = "Cuadro N° 2 — reparto del monto del cuarto según la prorrata"
 
@@ -169,6 +171,43 @@ def _desfases(df_medidores):
     return int(horas), int(cuartos)
 
 
+def cuartos_del_calendario(anio, mes):
+    """Cuartos que tiene el mes segun el calendario (con cambio de hora)."""
+
+    from .cambio_hora import horas_del_dia
+
+    ultimo = calendar.monthrange(anio, mes)[1]
+    return 4 * sum(len(horas_del_dia(anio, mes, d)) for d in range(1, ultimo + 1))
+
+
+def revisar_calendario(ruta_11, anio, mes, cuartos, registrar=print, etapa="Ventana 0"):
+    """
+    VAN-001: el ultimo cuarto de Medidores del 11_ anterior (anio, mes)
+    tiene que ser el numero de cuartos del mes segun el calendario. Si
+    no, los cuartos corridos (CMg, prorrata) y las horas (Subastas, FD)
+    pueden quedar mal alineados. Devuelve True si cuadra.
+    """
+
+    from .alertas import ALTA, Alerta, anotar
+
+    esperado = cuartos_del_calendario(anio, mes)
+    if int(cuartos) == esperado:
+        return True
+    anotar(registrar, Alerta(
+        ID_ALERTA_CALENDARIO, ALTA, etapa,
+        f"El 11_ anterior ({Path(ruta_11).name}) termina en el cuarto "
+        f"{int(cuartos)} y {anio}-{mes:02d} tiene {esperado} cuartos: la "
+        f"ventana 0 se corre con {int(cuartos)} y CMg, Subastas, FD y "
+        f"prorrata pueden quedar desalineados.",
+        valor_encontrado=int(cuartos), valor_esperado=esperado,
+        accion="Revisar que el 11_ del mes anterior sea el Definitivo completo "
+               "(hoja Medidores hasta el ultimo cuarto del mes).",
+        archivo=Path(ruta_11).name, hoja="Medidores",
+        origen_control="Control nuevo VAN-001",
+    ))
+    return False
+
+
 def _correr(serie, desfase):
     return pd.to_numeric(serie, errors="coerce") - desfase
 
@@ -224,6 +263,7 @@ def leer_ventana_anterior(ruta_11, anio, mes, registrar=print,
         )
 
     horas, cuartos = _desfases(df_medidores)
+    revisar_calendario(ruta_11, a, m, cuartos, registrar)
     # La ultima ventana: el ultimo dia desde la hora de inicio (de cada
     # central). Su numero (30 o 31) solo se informa.
     dia = pd.to_numeric(df_medidores["Dia"], errors="coerce")
@@ -354,7 +394,16 @@ def desfase_cuartos(ruta_11):
     return _DESFASES[clave]
 
 
-def leer_prorrata_anterior(ruta_11, cuartos_pedidos, registrar=print):
+def _ya_avisado(registrar, ruta_11):
+    alertas = getattr(registrar, "alertas", None) or []
+    return any(
+        a.id_alerta == ID_ALERTA_CALENDARIO and a.archivo == Path(ruta_11).name
+        for a in alertas
+    )
+
+
+def leer_prorrata_anterior(ruta_11, cuartos_pedidos, registrar=print,
+                           anio=None, mes=None):
     """
     La prorrata (cuarto, suministrador, peso) del 11_ anterior para los
     cuartos 'cuartos_pedidos' (ya corridos: <= 0), con el cuarto corrido.
@@ -396,6 +445,9 @@ def leer_prorrata_anterior(ruta_11, cuartos_pedidos, registrar=print):
     )
 
     desfase = desfase_cuartos(ruta_11)
+    if anio is not None and mes is not None and not _ya_avisado(registrar, ruta_11):
+        revisar_calendario(ruta_11, *anterior(anio, mes), desfase, registrar,
+                           etapa="Prorrata ventana 0")
     propio = pd.to_numeric(tabla[COL_CUARTO], errors="coerce")
     # Ese libro trae tambien los cuartos <= 0 de SU ventana 0 (del mes de
     # antes): solo cuentan los de su propio mes (> 0).

@@ -7455,3 +7455,22 @@ de tkinter). Falta la ventana en Windows y un mes real.
 
 **Verificación:** `test_ofertas_ventana_0.py` (14, +3: el 11_ de agosto con
 el 31-07 adentro, la prorrata de agosto y el CSV de enero). Suite completa OK.
+
+## 2026-12-09 (4) — Alerta VAN-001: el 11_ anterior contra el calendario
+
+- Pedido del usuario: "la alerta por si acaso". La ventana 0 corre los
+  cuartos del mes anterior restando el último `Cuarto de Hora` de
+  `Medidores` del 11_ anterior. Si ese libro viniera incompleto (o el mes
+  tuviera mal el cambio de hora), CMg, Subastas, FD y prorrata quedarían
+  corridos sin que nada lo dijera.
+- Nuevo `VAN-001` (ALTA) en `nucleo/ventana_anterior.revisar_calendario`:
+  compara ese último cuarto con 4 × las horas del mes según
+  `cambio_hora.horas_del_dia` (2976 en octubre; ±4 en abril y septiembre).
+  Se revisa al leer la ventana 0 y, si no salió antes en la misma corrida,
+  al leer la prorrata (que puede correr sola). Agregada a la tabla de
+  controles nuevos del catálogo.
+
+**Verificación:** `test_ofertas_ventana_0.py` (17, +3: cuartos del
+calendario con y sin cambio de hora, sin alerta cuando cuadra, alerta
+cuando faltan cuartos; y la corrida de noviembre sin VAN-001). Suite
+completa OK.

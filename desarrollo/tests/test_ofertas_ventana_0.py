@@ -282,6 +282,7 @@ class CalculoConElMesAnterior(Caso):
         lineas = self._pagos({"ecostos", "re545"})
         texto = "\n".join(str(l) for l in lineas)
         self.assertNotIn("TRA-010", texto)
+        self.assertNotIn("VAN-001", texto)
         self.assertIn("entran como ventana 0", texto)
 
     def test_la_plata_del_31_se_reparte_con_la_prorrata_de_octubre(self):
@@ -368,6 +369,33 @@ class CsvDeEnero(unittest.TestCase):
         texto, _, _ = construir_csv_sae(df, df.iloc[:0], "2701")
         self.assertIn("31-12-2026 09:00", texto)
         self.assertIn("01-01-2027 00:00", texto)
+
+
+class AlertaDeCalendario(unittest.TestCase):
+    """VAN-001: el ultimo cuarto del 11_ anterior contra el calendario."""
+
+    def test_cuartos_del_mes_con_y_sin_cambio_de_hora(self):
+        self.assertEqual(ventana_anterior.cuartos_del_calendario(2026, 10), 2976)
+        abril = ventana_anterior.cuartos_del_calendario(2027, 4)
+        septiembre = ventana_anterior.cuartos_del_calendario(2027, 9)
+        self.assertEqual(abril, 30 * 96 + 4)        # dia de 25 horas
+        self.assertEqual(septiembre, 30 * 96 - 4)   # dia de 23 horas
+
+    def test_cuadra_sin_alerta(self):
+        registro = nucleo.Registro(salida=None)
+        self.assertTrue(ventana_anterior.revisar_calendario(
+            "11_PAGOS_BESS_2610.xlsx", 2026, 10, 2976, registro))
+        self.assertEqual(registro.alertas, [])
+
+    def test_le_faltan_cuartos_y_avisa(self):
+        registro = nucleo.Registro(salida=None)
+        self.assertFalse(ventana_anterior.revisar_calendario(
+            "11_PAGOS_BESS_2610.xlsx", 2026, 10, 2972, registro))
+        (alerta,) = registro.alertas
+        self.assertEqual(alerta.id_alerta, "VAN-001")
+        self.assertEqual(alerta.severidad, "ALTA")
+        self.assertEqual((alerta.valor_encontrado, alerta.valor_esperado), (2972, 2976))
+        self.assertTrue(ventana_anterior._ya_avisado(registro, "x/11_PAGOS_BESS_2610.xlsx"))
 
 
 class Desfase(unittest.TestCase):

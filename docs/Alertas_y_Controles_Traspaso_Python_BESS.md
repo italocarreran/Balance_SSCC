@@ -888,6 +888,7 @@ Revisión del catálogo contra el código, hecha el 2026-09-14.
 | `SOC-021` | Sin SoC, central con PFV en el nombre: de los bloques de 11:00 a 15:59 (hora local) con energía, ≤ 50 % inyectando → ALTA, ≤ 75 % → MEDIA. Con el PFV generando el neto debería ser inyección. `nucleo/verificaciones.py`. |
 | `HOM-001` | En la hoja `homol` el mismo Punto de Medida + Canal aparece más de una vez: el cruce suma la medida una vez por fila (energía duplicada). ALTA, al traer `Medidas_SAE`. `Medidas/Homologacion.revisar_homologacion`. |
 | `HOM-002` | Un Punto de Medida con sus dos canales (kWhD y kWhR) con el mismo signo de Flujo: entrega y recepción se suman. ALTA. No se exige una regla canal→signo: kWhD/kWhR dependen de la orientación del medidor. |
+| `VAN-001` | Desde noviembre 2026: el último `Cuarto de Hora` de `Medidores` del 11_ del mes anterior no es el número de cuartos del mes según el calendario (96 por día, ±4 el día del cambio de hora). La ventana 0 se corre con ese número, así que CMg, Subastas, FD y prorrata de los cuartos del mes anterior pueden quedar desalineados. ALTA. `nucleo/ventana_anterior.revisar_calendario` (al leer la ventana y, si no salió antes, al leer la prorrata). |
 
 ## Pendiente
 
