@@ -67,7 +67,7 @@ from .re545 import (
 from .re545_componentes import calcular_componentes_re545
 from .re545_resumen import construir_resumen_ventanas_re545
 from .rutas import (
-    buscar_archivo_ofertas, buscar_archivo_ofertas_anterior,
+    buscar_11_anterior, buscar_archivo_ofertas,
     buscar_archivo_sscc_desempeno,
     buscar_soc, periodo_desde_aamm, resolver_rutas, validar_aamm,
 )
@@ -204,8 +204,8 @@ def generar_consolidado(
 
         if quiere_ofertas:
             archivo_ofertas = buscar_archivo_ofertas(rutas["ofertas_dir"], anio, mes)
-            archivo_ofertas_anterior = buscar_archivo_ofertas_anterior(
-                rutas["ofertas_dir"], anio, mes
+            archivo_11_anterior = buscar_11_anterior(
+                rutas["mes_anterior_dir"], anio, mes
             )
             if not archivo_ofertas:
                 raise ErrorEntrada(
@@ -284,7 +284,7 @@ def generar_consolidado(
             construir_ofertas_sscc(
                 df_medidores, archivo_ofertas, diccionario, anio, mes,
                 registrar=registrar,
-                ruta_ofertas_anterior=archivo_ofertas_anterior,
+                ruta_11_anterior=archivo_11_anterior,
                 **({"resumen_ofertas": (
                     lambda: _resultado_aparte(lectura_ofertas, registrar)
                 )} if lectura_ofertas is not None else {}),
@@ -897,6 +897,91 @@ def _resultado_aparte(aparte, registrar):
     return resultado
 
 
+def _con_ventana_anterior(
+    rutas, aamm, df_medidores, df_resumen_ventana, diccionario,
+    df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma,
+    quiere_fma, registrar,
+):
+    """
+    Las entradas del calculo con la ultima ventana del mes anterior como
+    ventana 0 (ver ventana_anterior.py), o tal cual si no corresponde. Sin el
+    11_ anterior se avisa y la ventana 0 queda solo con las horas del mes.
+    Devuelve las mismas tablas y la ruta del 11_ usado (o None).
+    """
+
+    from . import ventana_anterior
+    from .ofertas_sscc import calcular_s
+
+    sin_cambio = (
+        df_medidores, df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma, None,
+    )
+    if not aamm:
+        return sin_cambio
+    anio, mes = periodo_desde_aamm(validar_aamm(aamm))
+    if not ventana_anterior.aplica(anio, mes):
+        return sin_cambio
+
+    ruta = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
+    if ruta is None:
+        registrar(
+            "  [AVISO] La ventana 0 es la ultima ventana del mes anterior, pero "
+            "no esta su 11_PAGOS_BESS en 'Mes anterior/' (boton Traer): se "
+            "calcula solo con las horas de este mes."
+        )
+        return sin_cambio
+
+    ventana = ventana_anterior.leer_ventana_anterior(
+        ruta, anio, mes, registrar=registrar, quiere_fd=df_fd_csf is not None,
+        quiere_fma=quiere_fma,
+    )
+    antes, _ = completar_ofertas_en_medidores(
+        ventana.medidores, ventana.wxy, df_resumen_ventana, diccionario,
+        registrar=registrar,
+    )
+    unido = ventana_anterior.unir_medidores(df_medidores, antes, registrar=registrar)
+    unido["Indicador_Ventana_Oferta"] = calcular_s(
+        unido["Ventana"], unido["Oferta_Completa_Dia"]
+    ).to_numpy()
+    df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma = ventana_anterior.unir_entradas(
+        ventana, df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma,
+    )
+    return unido, df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma, ruta
+
+
+def _con_prorrata_anterior(
+    rutas, aamm, fuente_prorrata, df_ecostos, df_re545, registrar,
+):
+    """
+    La prorrata del mes con la del mes anterior para los cuartos de la
+    ventana 0 que son de ese mes (Bloque horario <= 0, ver
+    ventana_anterior.py). Devuelve (prorrata, ruta del 11_ usado o None).
+    """
+
+    from . import ventana_anterior
+
+    pedidos = set()
+    for df in (df_ecostos, df_re545):
+        if df is not None and "Bloque horario" in df.columns:
+            q = pd.to_numeric(df["Bloque horario"], errors="coerce")
+            pedidos.update(int(v) for v in q[q <= 0].dropna().unique())
+    if not pedidos or not aamm:
+        return fuente_prorrata, None
+
+    anio, mes = periodo_desde_aamm(validar_aamm(aamm))
+    ruta = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
+    if ruta is None:
+        registrar(
+            f"  [AVISO] {len(pedidos)} cuarto(s) de la ventana 0 son del mes "
+            "anterior y su prorrata sale del 11_ de ese mes, que no esta en "
+            "'Mes anterior/': quedan sin repartir."
+        )
+        return fuente_prorrata, None
+
+    antes = ventana_anterior.leer_prorrata_anterior(ruta, pedidos, registrar=registrar)
+    unida = pd.concat([antes, fuente_prorrata], ignore_index=True)
+    return unida, ruta
+
+
 def _calcular_re545_desde(entradas, registrar=print):
     """calcular_hoja_re545 con las entradas en un dict (para _lanzar_aparte)."""
 
@@ -1000,6 +1085,7 @@ def generar_pagos_bess(
     quiere_calculo = quiere_ecostos or quiere_re545
 
     df_medidores = None
+    archivo_11_anterior = None
     df_wxy = df_resumen_ventana = None
     df_matriz_centrales = None
     df_cmg = df_subastas = None
@@ -1076,6 +1162,20 @@ def generar_pagos_bess(
         df_medidores, _ = completar_ofertas_en_medidores(
             df_medidores, df_wxy, df_resumen_ventana, diccionario,
             registrar=registrar,
+        )
+
+        # Ventana 0 completa (desde PRIMER_MES_VENTANA_0_COMPLETA): las
+        # filas de la ultima ventana del mes anterior, de su 11_, entran
+        # al principio de cada central, y lo que se busca para ellas
+        # (CMg, Subastas, FD, FMA) se suma a esas tablas. Ver
+        # ventana_anterior.py.
+        (
+            df_medidores, df_cmg, df_subastas, df_fd_csf, df_fd_cpf,
+            tablas_fma, archivo_11_anterior,
+        ) = _con_ventana_anterior(
+            rutas, aamm, df_medidores, df_resumen_ventana, diccionario,
+            df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma,
+            quiere_fma=quiere_re545, registrar=registrar,
         )
 
         mapa_barra = construir_mapa_barra(resumen)
@@ -1276,6 +1376,13 @@ def generar_pagos_bess(
             fuente_prorrata = leer_prorrata_retiros(
                 archivo_prorrata, registrar=registrar
             )
+            # Los cuartos de la ventana 0 que son del mes anterior se
+            # reparten con la prorrata de ese mes (de su 11_).
+            fuente_prorrata, archivo_11_prorrata = _con_prorrata_anterior(
+                rutas, aamm, fuente_prorrata, df_ecostos_asignacion,
+                df_re545_asignacion, registrar,
+            )
+            archivo_11_anterior = archivo_11_anterior or archivo_11_prorrata
             (
                 df_compensacion_cuarto,
                 df_prorrata_retiros,
@@ -1340,6 +1447,7 @@ def generar_pagos_bess(
         ("Centrales",
          rutas["centrales"] if origen_centrales == "archivo" else None),
         ("Prorrata retiros", archivo_prorrata),
+        ("11_ del mes anterior (ventana 0)", archivo_11_anterior),
     ])
 
     # Todo por nombre: son trece tablas y el orden posicional ya se

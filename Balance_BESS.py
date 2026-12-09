@@ -1241,6 +1241,9 @@ def main():
         if id_fila == "subastas_xlsx":
             return ("Consolidar", consolidar_subastas)
 
+        if id_fila == nucleo.ID_FILA_MES_ANTERIOR:
+            return ("Traer", traer_11_anterior)
+
         # Los botones dicen SOLO el verbo (pedido del usuario): de que
         # hoja se trata ya lo dice la fila en la que esta el boton.
         if id_fila == "pagos:compensacion_central":
@@ -1787,6 +1790,7 @@ def main():
         "traer_fd": "Traer FD (SSCC_Desempeño)",
         "generar_fma": "Generar FMA",
         "traer_subastas": "Traer subastas",
+        "traer_11_anterior": "Traer el 11_ del mes anterior",
         "consolidar_subastas": "Consolidar subastas",
         "generar_cmg": "Generar cmg.xlsx",
         "generar_medidas_sae": "Actualizar Medidas_SAE",
@@ -1995,6 +1999,58 @@ def main():
             nucleo.traer_subastas,
             dict(carpeta_base=ruta, aamm=aamm),
             f"{nucleo.CARPETA_DB_SUBASTAS}/",
+        )
+
+    def traer_11_anterior():
+        """
+        Copia el 11_PAGOS_BESS del mes anterior (su Definitivo) a
+        <BESS>/Mes anterior/: de ahi sale la ultima ventana de ese mes,
+        que es la ventana 0 de este. Si el Definitivo del mes anterior no
+        tiene carpeta conocida (o no trae su 11_), se elige el archivo.
+        """
+
+        ruta = caso_listo()
+        if ruta is None:
+            return
+
+        aamm = var_aamm.get().strip()
+        try:
+            nucleo.validar_aamm(aamm)
+        except nucleo.ErrorEntrada as error:
+            messagebox.showwarning("Falta el periodo", str(error))
+            return
+
+        anio, mes = nucleo.periodo_desde_aamm(aamm)
+        anio_a, mes_a = nucleo.mes_anterior(anio, mes)
+        aamm_a = f"{anio_a % 100:02d}{mes_a:02d}"
+        nombre_a = nombre_balance(*ano_mes_de(aamm_a), "Definitivo")
+
+        origen = carpeta_del_balance(aamm_a, "Definitivo")
+        archivo = None
+        if origen:
+            raiz = nucleo.raiz_bess(origen)
+            archivo = nucleo.buscar_11_anterior(raiz, anio, mes)
+        if archivo is None:
+            messagebox.showinfo(
+                "Elegir el 11_ del mes anterior",
+                f"No se encontro el 11_PAGOS_BESS_{aamm_a} de {nombre_a} "
+                f"(su carpeta no esta anotada o no lo trae).\n\nElegilo a "
+                f"mano: tiene que ser el Definitivo (o la ultima "
+                f"reliquidacion).",
+            )
+            elegido = filedialog.askopenfilename(
+                title=f"11_PAGOS_BESS_{aamm_a} ({nombre_a})",
+                initialdir=origen or str(Path(ruta).parent),
+                filetypes=[("Excel", "*.xlsx")], parent=root,
+            )
+            if not elegido:
+                return
+            archivo = Path(elegido)
+
+        lanzar(
+            nucleo.traer_11_anterior,
+            dict(carpeta_base=ruta, aamm=aamm, origen=str(archivo)),
+            f"{nucleo.CARPETA_MES_ANTERIOR}/",
         )
 
     def consolidar_subastas():

@@ -9,7 +9,6 @@ from pathlib import Path
 from .ofertas_sscc import (
     agregar_central_ofertas, calcular_r, calcular_s, calcular_t, cargar_resumen_en_medidores,
     construir_resumen_ofertas_sscc, construir_resumen_ventana_oferta,
-    ofertas_ultimo_dia_anterior,
 )
 from .parametros import (
     ARCHIVO_MEDIDAS_SAE, COLUMNAS_MEDIDORES_SALIDA, INICIO_VENTANA,
@@ -321,7 +320,7 @@ def reponer_auxiliares_medidores(df_medidores):
 
 def construir_ofertas_sscc(
     df_medidores, ruta_ofertas, diccionario, anio, mes, registrar=print,
-    resumen_ofertas=None, ruta_ofertas_anterior=None,
+    resumen_ofertas=None, ruta_11_anterior=None,
 ):
     """
     Arma las dos tablas de la hoja "Ofertas SSCC" del consolidado:
@@ -336,11 +335,12 @@ def construir_ofertas_sscc(
     completa) es puramente auxiliar para calcular df_wxy: no se
     devuelve ni se persiste.
 
-    ruta_ofertas_anterior: el *OfertasSSCC* del mes anterior. Desde
-    PRIMER_MES_VENTANA_0_COMPLETA la ventana 0 es la ultima ventana del
-    mes anterior y su oferta completa exige tambien el ultimo dia de ese
-    mes (ver construir_resumen_ventana_oferta). Sin el archivo, se avisa
-    y la ventana 0 queda como antes (solo con el dia 1).
+    ruta_11_anterior: el 11_PAGOS_BESS del mes anterior (carpeta 'Mes
+    anterior/'). Desde PRIMER_MES_VENTANA_0_COMPLETA la ventana 0 es la
+    ultima ventana del mes anterior y su oferta completa exige tambien el
+    ultimo dia de ese mes, que sale de su hoja Ofertas SSCC (ver
+    construir_resumen_ventana_oferta). Sin el archivo, se avisa y la
+    ventana 0 queda como antes (solo con el dia 1).
 
     Devuelve (df_wxy, df_resumen_ventana, avisos).
     """
@@ -381,26 +381,22 @@ def construir_ofertas_sscc(
     )
     avisos.extend(avisos_r)
 
-    # Ventana 0 completa: el ultimo dia del mes anterior, de su archivo.
-    df_resumen_anterior = ofertas_dia_anterior = None
+    # Ventana 0 completa: el ultimo dia del mes anterior, de su 11_.
+    por_hora_anterior = ofertas_dia_anterior = None
     if (anio, mes) >= PRIMER_MES_VENTANA_0_COMPLETA:
-        if ruta_ofertas_anterior is None:
+        if ruta_11_anterior is None:
             avisos.append(
                 "La ventana 0 es la ultima ventana del mes anterior y su "
-                "oferta completa necesita el archivo *OfertasSSCC* de ese "
-                "mes, que no esta en la carpeta Ofertas/ (se reconoce por "
-                "el mes que trae adentro). Se evaluo solo con el dia 1."
+                "oferta completa necesita el 11_PAGOS_BESS de ese mes en la "
+                "carpeta 'Mes anterior/' (boton Traer), que no esta. Se "
+                "evaluo solo con el dia 1."
             )
         else:
-            registrar(f"  Leyendo {Path(ruta_ofertas_anterior).name} (mes anterior)...")
-            df_resumen_anterior = construir_resumen_ofertas_sscc(
-                ruta_ofertas_anterior, registrar=registrar
+            from .ventana_anterior import leer_ofertas_anterior
+
+            ofertas_dia_anterior, por_hora_anterior = leer_ofertas_anterior(
+                ruta_11_anterior, anio, mes, registrar=registrar,
             )
-            ofertas_dia_anterior, avisos_antes = ofertas_ultimo_dia_anterior(
-                df_resumen_anterior, df_medidores["clave"].unique(),
-                diccionario, anio, mes, registrar=registrar,
-            )
-            avisos.extend(avisos_antes)
 
     df_resumen_ventana = construir_resumen_ventana_oferta(
         df_medidores["clave"],
@@ -419,7 +415,7 @@ def construir_ofertas_sscc(
     try:
         df_wxy.attrs["por_hora"] = listado_horario(
             df_wxy, df_resumen_ofertas, anio, mes,
-            df_resumen_anterior=df_resumen_anterior,
+            por_hora_anterior=por_hora_anterior,
             ofertas_dia_anterior=ofertas_dia_anterior,
         )
     except Exception as error:  # noqa: BLE001 - es solo un detalle

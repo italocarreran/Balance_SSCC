@@ -13,7 +13,7 @@ from .parametros import (
     ARCHIVO_REGISTRO, ARCHIVO_SALIDA_ANTIGUO, CARPETA_AUXILIARES,
     CARPETA_CMG, CARPETA_LOG, PREFIJO_CSV_SAE, PREFIJO_SALIDA,
     CARPETA_DB_SUBASTAS, CARPETA_FD_FMA,
-    CARPETA_MEDIDAS, CARPETA_OFERTAS, CARPETA_PRORRATA_RETIROS,
+    CARPETA_MEDIDAS, CARPETA_MES_ANTERIOR, CARPETA_OFERTAS, CARPETA_PRORRATA_RETIROS,
     CARPETA_SUBASTAS,
     CARPETA_TRABAJO_MEDIDAS, EXTENSIONES_EXCEL, PATRON_AAMM,
     PATRON_NOMBRE_OFERTAS, PATRON_NOMBRE_SSCC_DESEMPENO,
@@ -161,6 +161,7 @@ def resolver_rutas(carpeta_base, aamm=None):
         "medidas_dir": medidas_dir,
         "auxiliares_dir": auxiliares_dir,
         "ofertas_dir": ofertas_dir,
+        "mes_anterior_dir": raiz / CARPETA_MES_ANTERIOR,
         "cmg_dir": cmg_dir,
         "sscc_desempeno_dir": fd_fma_dir,
         "subastas_dir": subastas_dir,
@@ -586,9 +587,9 @@ def buscar_archivo_ofertas(ofertas_dir, anio=None, mes=None):
     Replica OSSCC_BuscarArchivoOfertas: busca dentro de Ofertas/
     cualquier archivo Excel cuyo nombre contenga "OfertasSSCC".
 
-    Con anio y mes (2026-12-09): en Ofertas/ puede estar tambien el del
-    mes anterior (para la ventana 0, ver buscar_archivo_ofertas_anterior),
-    asi que se elige el que trae ese mes adentro; si ninguno lo trae, el
+    Con anio y mes (2026-12-09): si en Ofertas/ quedo tambien el de otro
+    mes (p. ej. el del mes anterior), se elige el que trae ese mes
+    adentro; si ninguno lo trae, el
     mas nuevo de los que no son del mes anterior (como antes: el periodo
     distinto se avisa al construir la hoja).
     """
@@ -606,24 +607,24 @@ def buscar_archivo_ofertas(ofertas_dir, anio=None, mes=None):
     )
 
 
-# La fila del arbol del *OfertasSSCC* del mes anterior (estructura.py) y
-# la tarea que lo usa sin exigirlo (vigencia.USOS_OPCIONALES).
-ID_FILA_OFERTAS_ANTERIOR = "ofertas_anterior"
-TAREA_OFERTAS_ANTERIOR = "consolidado:ofertas_sscc"
+# La fila del arbol del 11_ del mes anterior (estructura.py) y las tareas
+# que lo usan sin exigirlo (vigencia.USOS_OPCIONALES).
+ID_FILA_MES_ANTERIOR = "mes_anterior_11"
+TAREAS_MES_ANTERIOR = (
+    "consolidado:ofertas_sscc", "pagos:ecostos", "pagos:re545",
+    "pagos:prorrata_retiros",
+)
 
 
-def buscar_archivo_ofertas_anterior(ofertas_dir, anio, mes):
+def buscar_11_anterior(mes_anterior_dir, anio, mes):
     """
-    El *OfertasSSCC* del mes anterior al caso, en la misma carpeta
-    Ofertas/ (se reconoce por el mes que trae adentro), o None. De el
-    sale el ultimo dia del mes anterior de la ventana 0.
+    El 11_PAGOS_BESS_<AAMM del mes anterior>*.xlsx de la carpeta
+    'Mes anterior/' (el mas nuevo si hay varios), o None.
     """
 
-    anterior = mes_anterior(anio, mes)
-    return _mas_reciente([
-        c for c in _candidatos_excel(ofertas_dir, PATRON_NOMBRE_OFERTAS)
-        if mes_de_archivo_ofertas(c) == anterior
-    ])
+    anio_a, mes_a = mes_anterior(anio, mes)
+    prefijo = f"{PREFIJO_SALIDA}{anio_a % 100:02d}{mes_a:02d}".lower()
+    return _mas_reciente(_candidatos_excel(mes_anterior_dir, prefijo, desde_inicio=True))
 
 
 def buscar_archivo_sscc_desempeno(carpeta):

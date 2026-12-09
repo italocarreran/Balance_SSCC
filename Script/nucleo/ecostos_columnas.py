@@ -88,7 +88,17 @@ def calcular_w_x(df_ecostos):
         .astype(float)
     )
 
-    if len(w):
+    # Con la ultima ventana del mes anterior al principio (ventana 0
+    # completa, ver ventana_anterior.py) la primera fila es la hora de inicio
+    # de una ventana entera: su bloque arranca en 1, como cualquier otro.
+    primera_cuarto = pd.to_numeric(
+        df_ecostos["Cuarto de Hora"].iloc[:1], errors="coerce"
+    ) if "Cuarto de Hora" in df_ecostos else pd.Series(dtype=float)
+    del_mes_anterior = bool(len(primera_cuarto)) and bool(
+        (primera_cuarto <= 0).fillna(False).iloc[0]
+    )
+
+    if len(w) and not del_mes_anterior:
         primera_hora = pd.to_numeric(
             df_ecostos["Hora"].iloc[:1], errors="coerce"
         ).fillna(0.0).iloc[0]

@@ -39,6 +39,7 @@ Script/
                                   central|fecha|soc) y extraer_soc (lee el
                                   nuevo y el de bloques de DataLink)
         ofertas_sscc.py        <- la hoja Ofertas SSCC (y R, S, T, V)
+        ventana_anterior.py    <- ventana 0 completa: la ultima ventana del mes anterior desde su 11_ (BESS/Mes anterior/), corrida al "dia 0" (Hora Mes y cuartos <= 0)
         hojas_entrada.py       <- hojas CMg, FD y Subastas
         subastas_accdb.py      <- Subastas desde los Access
         reasignaciones.py      <- reemplazos de SSCC (7_Reasignaciones): bandera
