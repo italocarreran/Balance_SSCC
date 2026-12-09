@@ -849,9 +849,62 @@ def _ajuste_ventanas_cambio_hora(anio, mes, inicio_ventana):
     return ajuste
 
 
+def cuartos_dia_anterior(anio, mes, inicio_ventana=INICIO_VENTANA):
+    """
+    Cuartos de hora del ultimo dia del mes anterior que caen en la ventana
+    0 del mes (los periodos desde inicio_ventana): 60 un dia normal.
+    """
+
+    anterior = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
+    ultimo = calendar.monthrange(*anterior)[1]
+    horas = _horas_exigidas(anterior[0], anterior[1], ultimo)
+    return 4 * sum(1 for h in horas if h >= inicio_ventana)
+
+
+def ofertas_ultimo_dia_anterior(
+    df_resumen_anterior, claves_medidores, diccionario, anio, mes, registrar=print,
+):
+    """
+    La oferta completa (0/1) del ultimo dia del mes anterior por central
+    de Medidores: {central en mayusculas: 0/1}, desde el resumen del
+    archivo *OfertasSSCC* de ese mes (construir_resumen_ofertas_sscc). Se
+    homologa igual que el del mes; una central que no esta ese dia queda
+    con 0. Devuelve (dict, avisos).
+    """
+
+    anterior = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
+    ultimo = calendar.monthrange(*anterior)[1]
+
+    df_wxy, periodo, avisos = cargar_resumen_en_medidores(
+        df_resumen_anterior, claves_medidores, diccionario,
+        registrar=lambda *_a, **_k: None,
+    )
+    if periodo != anterior:
+        raise ErrorEntrada(
+            f"El archivo de ofertas del mes anterior trae el periodo "
+            f"{periodo[0]}-{periodo[1]:02d}, no {anterior[0]}-{anterior[1]:02d}."
+        )
+    df_wxy = agregar_central_ofertas(df_wxy, diccionario)
+    ofertas = {}
+    for central, dia, oferta in zip(
+        centrales_ofertas(df_wxy, diccionario), df_wxy["Dia"],
+        df_wxy["Oferta completa"],
+    ):
+        if central != "0" and int(dia) == ultimo:
+            ofertas.setdefault(central.strip().upper(), int(oferta))
+
+    completas = sum(ofertas.values())
+    registrar(
+        f"  Ventana 0 = ultima ventana de {anterior[0]}-{anterior[1]:02d}: "
+        f"oferta completa el dia {ultimo} en {completas} de "
+        f"{len(ofertas)} central(es)."
+    )
+    return ofertas, [f"(mes anterior) {a}" for a in avisos]
+
+
 def construir_resumen_ventana_oferta(
     clave, ventana, oferta_r, inicio_ventana=INICIO_VENTANA, registrar=print,
-    anio=None, mes=None,
+    anio=None, mes=None, ofertas_dia_anterior=None,
 ):
     """
     Replica Resumir_Medidores_Central_Ventana_Oferta_Completa.
@@ -867,6 +920,13 @@ def construir_resumen_ventana_oferta(
     en septiembre la ventana del 5 al 6 (23 horas) nunca llegaba a 96 y
     ninguna central quedaba completa: su energia se iba entera a Calculo
     E Costos y RE545 quedaba sin energia almacenada en esa ventana.
+
+    ofertas_dia_anterior ({central en mayusculas: 0/1}, ver
+    ofertas_ultimo_dia_anterior; desde PRIMER_MES_VENTANA_0_COMPLETA): la
+    ventana 0 es la ultima ventana del mes anterior, completa. Espera
+    tambien los cuartos del ultimo dia del mes anterior desde
+    inicio_ventana (60), que se suman a su Oferta si ese dia la central
+    tuvo oferta completa: queda Completa solo con los dos dias.
 
     Devuelve un DataFrame con columnas Central, Ventana T, Oferta,
     Completa.
@@ -910,6 +970,20 @@ def construir_resumen_ventana_oferta(
         registrar(
             f"  Cambio de hora: la ventana {numero} espera "
             f"{cuartos:+d} cuartos de hora ofertados."
+        )
+
+    if ofertas_dia_anterior is not None and anio and mes:
+        # La ventana 0 trae tambien el ultimo dia del mes anterior.
+        cuartos_antes = cuartos_dia_anterior(anio, mes, inicio_ventana)
+        oferta_esperada_inicial += cuartos_antes
+        cero = resumen["Ventana T"].abs() < 1e-6
+        antes = resumen.loc[cero, "Central"].map(
+            lambda c: ofertas_dia_anterior.get(str(c).strip().upper(), 0)
+        )
+        resumen.loc[cero, "Oferta"] = resumen.loc[cero, "Oferta"] + antes * cuartos_antes
+        registrar(
+            f"  Ventana 0 completa: espera {oferta_esperada_inicial} cuartos "
+            f"({cuartos_antes} del ultimo dia del mes anterior)."
         )
 
     def oferta_esperada(v):
@@ -1129,7 +1203,10 @@ def leer_ofertas_sscc_consolidado(ruta_consolidado, registrar=print, libro=None)
 COLUMNAS_POR_HORA = (COLUMNA_CENTRAL, "Dia", "Ventana", "Hora", "Oferta completa")
 
 
-def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO_VENTANA):
+def listado_horario(
+    df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO_VENTANA,
+    df_resumen_anterior=None, ofertas_dia_anterior=None,
+):
     """
     Una fila por central, dia y hora del mes: Central, Dia, Ventana, Hora
     (periodo 1..24) y Oferta completa (1 si esa hora tiene ofertados TODOS
@@ -1141,7 +1218,21 @@ def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO
     del dia anterior si no. Se ve asi que la oferta completa del dia (que
     pide todas sus horas en 1) afecta a las dos ventanas que usan ese dia.
     Solo informa: el calculo no lo lee.
+
+    Con el mes anterior (ventana 0 completa, ver
+    construir_resumen_ventana_oferta) cada central parte con las horas de
+    su ultimo dia desde inicio_ventana: Dia = ese dia (31 de octubre en
+    noviembre), Ventana 0.
     """
+
+    filas = []
+    if df_resumen_anterior is not None and ofertas_dia_anterior is not None:
+        filas_antes = _horas_dia_anterior(
+            df_wxy, df_resumen_anterior, ofertas_dia_anterior, anio, mes,
+            inicio_ventana,
+        )
+    else:
+        filas_antes = {}
 
     faltan = {}
     for f in df_resumen_ofertas.attrs.get("faltantes") or []:
@@ -1154,11 +1245,12 @@ def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO
     centrales = (
         df_wxy[COLUMNA_CENTRAL] if COLUMNA_CENTRAL in df_wxy else df_wxy["Nombre"]
     )
-    filas = []
     for nombre, central, dia in zip(df_wxy["Nombre"], centrales, df_wxy["Dia"]):
         if pd.isna(dia):
             continue
         dia = int(dia)
+        if dia == 1:
+            filas.extend(filas_antes.get(_texto_seguro(central) or _texto_seguro(nombre), ()))
         clave = (_normalizar_nombre_clave(nombre), dia)
         sin = faltan.get(clave, set())
         esta = clave in en_archivo
@@ -1169,3 +1261,55 @@ def listado_horario(df_wxy, df_resumen_ofertas, anio, mes, inicio_ventana=INICIO
                 1 if esta and hora not in sin else 0,
             ))
     return pd.DataFrame(filas, columns=list(COLUMNAS_POR_HORA))
+
+
+def _horas_dia_anterior(
+    df_wxy, df_resumen_anterior, ofertas_dia_anterior, anio, mes, inicio_ventana,
+):
+    """
+    {central: filas del listado horario} con las horas del ultimo dia del
+    mes anterior desde inicio_ventana (las de la ventana 0). Oferta
+    completa 1 si ese dia la central tuvo todos los servicios en esa hora.
+    """
+
+    anterior = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
+    ultimo = calendar.monthrange(*anterior)[1]
+    horas = sorted(
+        h for h in _horas_exigidas(anterior[0], anterior[1], ultimo)
+        if h >= inicio_ventana
+    )
+
+    # Las horas que faltan ese dia, por nombre del archivo anterior.
+    faltan = {}
+    for f in df_resumen_anterior.attrs.get("faltantes") or []:
+        if f["Dia"] == ultimo:
+            faltan.setdefault(f["Nombre"], set()).update(f["Horas"])
+    nombres_dia = {
+        _normalizar_nombre_clave(n)
+        for n, d in zip(df_resumen_anterior["Nombre"], df_resumen_anterior["Día"])
+        if _es_numero(d) and int(d) == ultimo
+    }
+
+    centrales = (
+        df_wxy[COLUMNA_CENTRAL] if COLUMNA_CENTRAL in df_wxy else df_wxy["Nombre"]
+    )
+    salida = {}
+    for nombre, central in zip(df_wxy["Nombre"], centrales):
+        central = _texto_seguro(central) or _texto_seguro(nombre)
+        if central in salida:
+            continue
+        completa = ofertas_dia_anterior.get(central.strip().upper(), 0)
+        if completa:
+            salida[central] = [(central, ultimo, 0, h, 1) for h in horas]
+            continue
+        # Incompleta: si se sabe que horas faltan (mismo nombre en el
+        # archivo anterior), se marcan solo esas; si no, todas en 0.
+        sin = None
+        clave = _normalizar_nombre_clave(nombre)
+        if clave in nombres_dia:
+            sin = faltan.get(clave, set())
+        salida[central] = [
+            (central, ultimo, 0, h, 0 if sin is None or h in sin or not sin else 1)
+            for h in horas
+        ]
+    return salida

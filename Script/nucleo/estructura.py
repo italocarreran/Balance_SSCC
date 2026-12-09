@@ -21,14 +21,16 @@ from .parametros import (
     HOJA_COMPENSACION_CENTRAL, HOJA_DICCIONARIO, HOJA_FD, HOJA_FMA,
     HOJA_MEDIDORES, HOJA_OFERTAS_SSCC, HOJA_PRORRATA_RETIROS,
     HOJA_RESUMEN, HOJA_RESUMEN_BESS, HOJA_SUBASTAS, ORDEN_HOJAS_SALIDA,
+    PRIMER_MES_VENTANA_0_COMPLETA,
     PROBLEMA_NO_ENCONTRADO, PROBLEMA_SIN_INFORMACION,
 )
 from .origenes import origen as origen_de
 from .prorrata_retiros import buscar_archivo_prorrata
 from .reasignaciones import ID_FILA_REASIGNACIONES, buscar_archivo_reasignaciones
 from .rutas import (
-    buscar_archivo_ofertas, buscar_archivo_sscc_desempeno,
-    buscar_soc, resolver_rutas, validar_aamm,
+    ID_FILA_OFERTAS_ANTERIOR, buscar_archivo_ofertas,
+    buscar_archivo_ofertas_anterior, buscar_archivo_sscc_desempeno,
+    buscar_soc, mes_anterior, periodo_desde_aamm, resolver_rutas, validar_aamm,
 )
 from .utiles import ErrorEntrada, normalizar
 
@@ -542,7 +544,8 @@ def revisar_estructura(carpeta_base, aamm=None):
         ruta=rutas["ofertas_dir"], es_carpeta=True,
     )
 
-    archivo_ofertas = buscar_archivo_ofertas(rutas["ofertas_dir"])
+    periodo = periodo_desde_aamm(aamm_valido) if aamm_valido else (None, None)
+    archivo_ofertas = buscar_archivo_ofertas(rutas["ofertas_dir"], *periodo)
     rutas["ofertas"] = archivo_ofertas
 
     if archivo_ofertas:
@@ -561,6 +564,32 @@ def revisar_estructura(carpeta_base, aamm=None):
                 ruta=rutas["ofertas_dir"], es_carpeta=True,
             )
         )
+
+    # El del mes anterior, para la ventana 0 (la ultima ventana de ese
+    # mes, ver PRIMER_MES_VENTANA_0_COMPLETA). No bloquea: sin el, la
+    # ventana 0 se evalua solo con el dia 1 y la hoja lo avisa.
+    rutas["ofertas_anterior"] = None
+    if periodo[0] and periodo >= PRIMER_MES_VENTANA_0_COMPLETA:
+        archivo_antes = buscar_archivo_ofertas_anterior(
+            rutas["ofertas_dir"], *periodo
+        )
+        rutas["ofertas_anterior"] = archivo_antes
+        anio_antes, mes_antes = mes_anterior(*periodo)
+        if archivo_antes:
+            filas.append(_fila(
+                ID_FILA_OFERTAS_ANTERIOR, archivo_antes.name, 1, "ok",
+                f"ofertas de {anio_antes}-{mes_antes:02d}: su ultimo dia "
+                f"entra en la ventana 0",
+                ruta=archivo_antes,
+            ))
+        else:
+            filas.append(_fila(
+                ID_FILA_OFERTAS_ANTERIOR,
+                f"*OfertasSSCC* de {anio_antes}-{mes_antes:02d}", 1, "pendiente",
+                "déjalo aquí: la ventana 0 es la última ventana del mes "
+                "anterior y su oferta completa necesita ese mes",
+                ruta=rutas["ofertas_dir"], es_carpeta=True,
+            ))
 
     # ---- Cmg/ -----------------------------------------------------
     # Dos archivos, en orden de uso: primero se trae el CSV 15-minutal

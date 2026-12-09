@@ -67,7 +67,8 @@ from .re545 import (
 from .re545_componentes import calcular_componentes_re545
 from .re545_resumen import construir_resumen_ventanas_re545
 from .rutas import (
-    buscar_archivo_ofertas, buscar_archivo_sscc_desempeno,
+    buscar_archivo_ofertas, buscar_archivo_ofertas_anterior,
+    buscar_archivo_sscc_desempeno,
     buscar_soc, periodo_desde_aamm, resolver_rutas, validar_aamm,
 )
 from .soc import extraer_soc
@@ -202,7 +203,10 @@ def generar_consolidado(
         archivo_ofertas = None
 
         if quiere_ofertas:
-            archivo_ofertas = buscar_archivo_ofertas(rutas["ofertas_dir"])
+            archivo_ofertas = buscar_archivo_ofertas(rutas["ofertas_dir"], anio, mes)
+            archivo_ofertas_anterior = buscar_archivo_ofertas_anterior(
+                rutas["ofertas_dir"], anio, mes
+            )
             if not archivo_ofertas:
                 raise ErrorEntrada(
                     f"No se encontro ningun archivo *OfertasSSCC* en "
@@ -280,6 +284,7 @@ def generar_consolidado(
             construir_ofertas_sscc(
                 df_medidores, archivo_ofertas, diccionario, anio, mes,
                 registrar=registrar,
+                ruta_ofertas_anterior=archivo_ofertas_anterior,
                 **({"resumen_ofertas": (
                     lambda: _resultado_aparte(lectura_ofertas, registrar)
                 )} if lectura_ofertas is not None else {}),

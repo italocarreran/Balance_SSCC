@@ -34,8 +34,12 @@ from .sellos import leer_sellos
 # Filas del arbol que una tarea usa sin requerirlas: {id de tarea: (filas)}.
 def _usos_opcionales():
     from .reasignaciones import ID_FILA_REASIGNACIONES, TAREA_QUE_LO_USA
+    from .rutas import ID_FILA_OFERTAS_ANTERIOR, TAREA_OFERTAS_ANTERIOR
 
-    return {TAREA_QUE_LO_USA: (ID_FILA_REASIGNACIONES,)}
+    return {
+        TAREA_QUE_LO_USA: (ID_FILA_REASIGNACIONES,),
+        TAREA_OFERTAS_ANTERIOR: (ID_FILA_OFERTAS_ANTERIOR,),
+    }
 
 
 USOS_OPCIONALES = _usos_opcionales()

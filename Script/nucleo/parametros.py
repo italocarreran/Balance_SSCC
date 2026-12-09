@@ -21,12 +21,23 @@ INICIO_VENTANA = 10
 # Observacion O2026-0052718 (Tamakaya), acogida el 2026-11-18: la RE545
 # paga "las ventanas cuyo término haya ocurrido dentro del periodo de
 # facturación". Octubre 2026 es el primer mes: su ventana 0 queda parcial
-# (septiembre ya pago su parte final). Que la ventana 0 de los meses
-# siguientes se calcule completa con las horas del mes anterior queda
-# para despues. Vale para Calculo E Costos y Calculo RE545.
+# (septiembre ya pago su parte final). Desde noviembre la ventana 0 es
+# esa ventana pendiente: en Ofertas SSCC se exige completa (ver
+# PRIMER_MES_VENTANA_0_COMPLETA); el resto de sus datos (energia, CMg...)
+# sigue siendo solo del mes. Vale para Calculo E Costos y Calculo RE545.
 # Desde 2026-11-19 esa ventana tampoco sale en el resumen de la hoja
 # Ofertas SSCC (construir_resumen_ventana_oferta).
 VENTANA_FINAL_PENDIENTE = True
+
+# Desde este mes la ventana 0 es la ultima ventana del mes anterior, que
+# quedo pendiente alla: se paga completa (24 h). Pedido del usuario
+# (2026-12-09): "para noviembre tiene que tomar la ultima ventana de
+# octubre y dejar pendiente la ultima ventana de noviembre". En Ofertas
+# SSCC su oferta completa exige tambien el ultimo dia del mes anterior
+# (desde INICIO_VENTANA), que sale del archivo *OfertasSSCC* de ese mes,
+# en la misma carpeta Ofertas/ que el del mes. Octubre 2026 (el primer
+# mes) sigue con su ventana 0 parcial.
+PRIMER_MES_VENTANA_0_COMPLETA = (2026, 11)
 
 # Umbral de la columna O. La planilla usa 6%.
 UMBRAL_SOC = 0.06

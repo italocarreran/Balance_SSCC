@@ -20,10 +20,11 @@ Desde 2026-10-06 la bitácora está separada en dos: esta, del BESS (`Balance_BE
 
 - **Ventanas completas (2026-11-18 (4)):** desde noviembre 2026 la ventana
   0 de cada mes tiene que calcularse completa (24 h) con las últimas horas
-  del mes anterior (energía, SoC, CMg, reserva, FD, FMA, ofertas): falta
-  definir de dónde se traen (¿el 11_ del mes anterior, Definitivo o última
-  reliquidación?) y programarlo. Octubre 2026 ya deja su última ventana
-  pendiente.
+  del mes anterior. **Ofertas: hecho (2026-12-09)**, del *OfertasSSCC* del
+  mes anterior en la misma `Ofertas/`. Falta lo demás (energía, SoC, CMg,
+  reserva, FD, FMA): definir de dónde se traen (¿el 11_ del mes anterior,
+  Definitivo o última reliquidación?) y programarlo. Falta además correr
+  noviembre real en Windows con los dos archivos de ofertas en `Ofertas/`.
 - **Obs. O2026-0052689, AES (2026-11-18 (8)):** pendiente, probablemente
   no se acoge. `C2_SOLO_INYECCION` queda en False (cálculo de siempre); en
   octubre la regla daba +$77 MM en RE545. Notas en `docs/Obs_O2026-0052689_*`.
@@ -7346,3 +7347,37 @@ BESS) y "que la salida de CRA tenga el mismo formato que [...] los SAE".
 - `tests/test_cra_medidas.py` (6): los ejemplos del usuario, mal escritos,
   la hoja expandida, Medidas_SAE sumando los dos paños y Medidas_CRA con el
   formato del SAE. 582 pruebas.
+
+## 2026-12-09 — Ofertas SSCC: la ventana 0 es la última ventana del mes anterior, completa
+
+- Pedido del usuario: "en octubre fue parcial [...] para noviembre tiene
+  que tomar la última ventana de octubre y dejar pendiente la última
+  ventana de noviembre [...] las ofertas de octubre van a estar en la misma
+  carpeta donde están las ofertas de noviembre".
+- `parametros.PRIMER_MES_VENTANA_0_COMPLETA = (2026, 11)`. Octubre 2026
+  sigue con su ventana 0 parcial; la última ventana del mes sigue pendiente
+  (`VENTANA_FINAL_PENDIENTE`, sin cambios).
+- `rutas`: con dos *OfertasSSCC* en `Ofertas/` cada uno se reconoce por el
+  año y mes que trae adentro (columnas B y C, `mes_de_archivo_ofertas`, con
+  memoria por fecha del archivo), no por el nombre ni por cuál es más
+  nuevo. `buscar_archivo_ofertas(carpeta, anio, mes)` toma el del mes;
+  `buscar_archivo_ofertas_anterior` el del mes anterior.
+- `construir_resumen_ventana_oferta(..., ofertas_dia_anterior=)`: la
+  ventana 0 espera 96 cuartos (36 del día 1 + 60 del último día del mes
+  anterior, de la hora 10 a la 24) y suma a su Oferta los 60 si ese día la
+  central tuvo oferta completa (`ofertas_ultimo_dia_anterior`, homologado
+  con el Diccionario igual que el mes). Completa solo con los dos días. La
+  oferta completa sigue siendo del DÍA: si al 31 le falta la hora 3, la
+  ventana 0 tampoco queda completa. De ahí sale T de Medidores y la
+  "Oferta Completa" (AY) de RE545, sin otros cambios.
+- Cuadro N° 1 (listado horario): cada central parte con las horas 10-24
+  del último día del mes anterior (Dia 31, Ventana 0 en noviembre).
+- Sin el archivo del mes anterior: aviso en la hoja y la ventana 0 se
+  evalúa como antes (solo el día 1). En el árbol, fila `ofertas_anterior`
+  dentro de `Ofertas/` ("pendiente" sin él, no bloquea); si cambia después
+  de armar la hoja Ofertas SSCC, la deja desactualizada (vigencia).
+- Solo ofertas: la energía, SoC, CMg, etc. de la ventana 0 siguen siendo
+  las del mes (pendiente abierto).
+
+**Verificación:** `test_ofertas_ventana_0.py` (10). Suite: 591 OK (59
+saltadas por falta de tkinter).
