@@ -23,6 +23,10 @@ Desde 2026-10-06 la bitácora está separada en dos: esta, del BESS (`Balance_BE
   anterior en `BESS/Mes anterior/`. Falta: correr noviembre real en
   Windows (boton Traer -> 11_ de octubre; regenerar Ofertas SSCC, E Costos,
   RE545 y PRORRATA_RETIROS) y ver la fila nueva y su boton en la ventana.
+- **SAE_AAMM.csv con Bloque_15min <= 0 (2026-12-09 (3)):** desde noviembre
+  el CSV trae los cuartos de la ventana 0 del mes anterior con su fecha
+  real y bloque <= 0 (el usuario confirmó que van). Falta adaptar el código
+  de la persona que recibe el CSV (fuera de este repositorio) para que los lea.
 - **Obs. O2026-0052689, AES (2026-11-18 (8)):** pendiente, probablemente
   no se acoge. `C2_SOLO_INYECCION` queda en False (cálculo de siempre); en
   octubre la regla daba +$77 MM en RE545. Notas en `docs/Obs_O2026-0052689_*`.
@@ -7450,8 +7454,10 @@ de tkinter). Falta la ventana en Windows y un mes real.
     el año del caso. Ahora salen con el año anterior.
   - **Arreglado:** Reporte, "días con medidas": contaba el último día del
     mes anterior como un día más. Ahora no lo cuenta.
-- Pendiente de confirmar con el usuario: en SAE_AAMM.csv esos cuartos van
-  con su fecha real y Bloque_15min <= 0.
+- En SAE_AAMM.csv esos cuartos van con su fecha real y Bloque_15min <= 0.
+  Confirmado por el usuario: el CSV los tiene que incluir. Pendiente
+  (fuera de este repositorio): el código de la persona que recibe el CSV
+  tiene que aceptar los Bloque_15min <= 0.
 
 **Verificación:** `test_ofertas_ventana_0.py` (14, +3: el 11_ de agosto con
 el 31-07 adentro, la prorrata de agosto y el CSV de enero). Suite completa OK.
