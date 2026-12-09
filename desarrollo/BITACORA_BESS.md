@@ -7427,3 +7427,31 @@ idéntica a la ventana 1 en RE545 (EalmT 11.520, reservas 24.000, Edisp
 hojas, al principio y con su CMg; concilia; la prorrata reparte esos
 cuartos con las empresas de octubre. Suite: 592 OK (59 saltadas por falta
 de tkinter). Falta la ventana en Windows y un mes real.
+
+## 2026-12-09 (3) — Ventana 0: que el último día del mes anterior no se confunda con un día del mes
+
+- Pregunta del usuario: "cuando hagamos agosto y tomemos lo de julio, el
+  día 31 se va a repetir porque van a haber dos 31 [...] revisa en todos
+  lados las claves". Revisado cada cruce y agrupación con las filas del mes
+  anterior adentro:
+  - Ya estaban bien: CMg (barra + cuarto corrido), Subastas y FD (Hora Mes
+    corrida), E Costos por central + Hora Mes, FMA (año, mes, día y hora),
+    columna L (central, mes, día y hora), R de Medidores (se calcula aparte
+    para esas filas), agrupaciones por central + ventana y la prorrata
+    (cuarto corrido).
+  - **Arreglado:** el 11_ anterior trae al principio SU propia ventana 0
+    (el 31-07 en el de agosto). Al leer sus ofertas por hora para
+    septiembre se tomaba también el 31-07. Ahora se queda con las de su
+    propio mes. Por las dudas, lo mismo en Medidores y en la prorrata (ahí no
+    pasaba).
+  - **Arreglado:** el Cuadro N° 1 de Ofertas SSCC (listado horario) lleva
+    ahora la columna **Mes**. Un libro de antes, sin ella, se lee igual.
+  - **Arreglado:** SAE_AAMM.csv: en enero las filas de diciembre salían con
+    el año del caso. Ahora salen con el año anterior.
+  - **Arreglado:** Reporte, "días con medidas": contaba el último día del
+    mes anterior como un día más. Ahora no lo cuenta.
+- Pendiente de confirmar con el usuario: en SAE_AAMM.csv esos cuartos van
+  con su fecha real y Bloque_15min <= 0.
+
+**Verificación:** `test_ofertas_ventana_0.py` (14, +3: el 11_ de agosto con
+el 31-07 adentro, la prorrata de agosto y el CSV de enero). Suite completa OK.

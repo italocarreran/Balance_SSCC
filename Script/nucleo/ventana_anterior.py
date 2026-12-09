@@ -109,15 +109,24 @@ def leer_ofertas_anterior(ruta_11, anio, mes, registrar=print):
             f"(el ultimo del mes anterior)."
         )
 
+    a, m = anterior(anio, mes)
     por_hora = leer_ofertas_por_hora_consolidado(ruta_11)
     if por_hora is not None:
+        # Ese libro trae al principio SU ventana 0, con el ultimo dia de su
+        # mes anterior: el 31-07 en el de agosto, con el mismo numero de
+        # dia que el 31-08. Se queda con las de su propio mes (por el Mes;
+        # en un libro de antes del Mes, las que no son de la ventana 0).
         dia = pd.to_numeric(por_hora["Dia"], errors="coerce")
         hora = pd.to_numeric(por_hora["Hora"], errors="coerce")
-        por_hora = por_hora[(dia == ultimo) & (hora >= INICIO_VENTANA)].copy()
+        mes_fila = pd.to_numeric(por_hora["Mes"], errors="coerce")
+        propio = mes_fila.eq(m) | (
+            mes_fila.isna() & pd.to_numeric(por_hora["Ventana"], errors="coerce").ne(0)
+        )
+        por_hora = por_hora[propio & (dia == ultimo) & (hora >= INICIO_VENTANA)].copy()
+        por_hora["Mes"] = m
         por_hora["Ventana"] = 0
         por_hora = por_hora[list(COLUMNAS_POR_HORA)].reset_index(drop=True)
 
-    a, m = anterior(anio, mes)
     registrar(
         f"  Ventana 0 = ultima ventana de {a}-{m:02d} ({ruta_11.name}): oferta "
         f"completa el dia {ultimo} en {sum(ofertas.values())} de "
@@ -219,7 +228,8 @@ def leer_ventana_anterior(ruta_11, anio, mes, registrar=print,
     # central). Su numero (30 o 31) solo se informa.
     dia = pd.to_numeric(df_medidores["Dia"], errors="coerce")
     hora = pd.to_numeric(df_medidores["Hora"], errors="coerce")
-    filas = df_medidores[(dia == ultimo) & (hora >= INICIO_VENTANA)].copy()
+    del_mes = pd.to_numeric(df_medidores["Mes"], errors="coerce") == m
+    filas = df_medidores[del_mes & (dia == ultimo) & (hora >= INICIO_VENTANA)].copy()
     if filas.empty:
         raise ErrorEntrada(
             f"La hoja Medidores de {ruta_11.name} no trae el dia {ultimo} "
@@ -386,7 +396,10 @@ def leer_prorrata_anterior(ruta_11, cuartos_pedidos, registrar=print):
     )
 
     desfase = desfase_cuartos(ruta_11)
-    cuarto = pd.to_numeric(tabla[COL_CUARTO], errors="coerce") - desfase
+    propio = pd.to_numeric(tabla[COL_CUARTO], errors="coerce")
+    # Ese libro trae tambien los cuartos <= 0 de SU ventana 0 (del mes de
+    # antes): solo cuentan los de su propio mes (> 0).
+    cuarto = propio.where(propio > 0) - desfase
     pedidos = set(int(q) for q in cuartos_pedidos)
     elegidas = cuarto.isin(pedidos)
     df = pd.DataFrame({

@@ -361,7 +361,16 @@ def resumen_por_central(ruta_planilla, registrar=print):
             continue
         mes = _col(df, "Mes")
         clave_dia = dia.astype(str) if mes is None else mes.astype(str) + "-" + dia.astype(str)
-        for c, d in zip(central.map(normalizar), clave_dia):
+        # Sin las filas del mes anterior de la ventana 0 (cuarto <= 0, ver
+        # ventana_anterior.py): no son dias de este mes.
+        cuarto = _col(df, "Bloque horario")
+        if cuarto is None:
+            cuarto = _col(df, "Cuarto de Hora")
+        del_mes = (
+            pd.Series(True, index=df.index) if cuarto is None
+            else ~(pd.to_numeric(cuarto, errors="coerce") <= 0)
+        )
+        for c, d in zip(central[del_mes].map(normalizar), clave_dia[del_mes]):
             if c:
                 dias_de.setdefault(c, set()).add(d)
     if dias_de:

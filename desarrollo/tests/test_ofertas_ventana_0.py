@@ -310,6 +310,66 @@ class CalculoConElMesAnterior(Caso):
                           != "NOVIEMBRE").any())
 
 
+class MismoNumeroDeDia(unittest.TestCase):
+    """
+    El caso que vio el usuario: el 11_ de agosto ya trae al principio SU
+    ventana 0, con el 31 de julio (mismo numero de dia que el 31 de
+    agosto). Septiembre tiene que tomar solo el 31 de agosto, en las
+    ofertas por hora y en la prorrata.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        cuartos_agosto = list(range(2881, 2977))
+        prorrata = pd.DataFrame({
+            # Los cuartos <= 0 son los del 31 de julio (ventana 0 de agosto).
+            "Cuarto de Hora": list(range(-59, 1)) + cuartos_agosto,
+            "Suministrador": ["JULIO"] * 60 + ["AGOSTO"] * 96,
+            "Prorrata": [1.0] * 156,
+            "Monto a pagar [$]": [0.0] * 156,
+        })
+        self.ruta = escribir_11(
+            Path(self.tmp.name) / nucleo.nombre_salida("2708"), 2027, 8, [31],
+            {}, {}, prorrata=prorrata,
+        )
+        # Cuadro N° 1 de Ofertas SSCC: el 31-07 sin oferta, el 31-08 con.
+        por_hora = pd.DataFrame(
+            [(CENTRAL, 7, 31, 0, h, 0) for h in range(10, 25)]
+            + [(CENTRAL, 8, 31, 30 if h < 10 else 31, h, 1) for h in range(1, 25)],
+            columns=list(nucleo.ofertas_sscc.COLUMNAS_POR_HORA),
+        )
+        with pd.ExcelWriter(self.ruta, engine="openpyxl", mode="a", if_sheet_exists="overlay") as w:
+            escribir_tabla(w, nucleo.ofertas_sscc.TITULO_OFERTAS_POR_HORA, por_hora, 12)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_las_horas_son_solo_las_del_31_de_agosto(self):
+        ofertas, por_hora = ventana_anterior.leer_ofertas_anterior(self.ruta, 2027, 9, silencio)
+        self.assertEqual(ofertas, {CENTRAL.upper(): 1})
+        self.assertEqual(len(por_hora), 15)
+        self.assertEqual(set(por_hora["Mes"]), {8})
+        self.assertEqual(set(por_hora["Oferta completa"]), {1})
+
+    def test_la_prorrata_es_solo_la_de_agosto(self):
+        df = ventana_anterior.leer_prorrata_anterior(self.ruta, range(-59, 1), silencio)
+        self.assertEqual(len(df), 60)
+        self.assertEqual(set(df["Suministrador"]), {"AGOSTO"})
+
+
+class CsvDeEnero(unittest.TestCase):
+
+    def test_las_filas_de_diciembre_van_con_el_anio_anterior(self):
+        from Script.nucleo.csv_sae import construir_csv_sae
+
+        fila = {"Mes": 12, "Dia": 31, "Hora": 10, "Minuto": 0, "Bloque horario": -59,
+                "Configuracion": CENTRAL, "Monto a compensar": 100.0}
+        df = pd.DataFrame([fila, dict(fila, Mes=1, Dia=1, Hora=1, **{"Bloque horario": 1})])
+        texto, _, _ = construir_csv_sae(df, df.iloc[:0], "2701")
+        self.assertIn("31-12-2026 09:00", texto)
+        self.assertIn("01-01-2027 00:00", texto)
+
+
 class Desfase(unittest.TestCase):
 
     def test_enero_mira_diciembre(self):
