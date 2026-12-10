@@ -407,13 +407,45 @@ class CalculoConElMesAnterior(Caso):
         self.assertEqual(df["Cuarto de Hora mes anterior"].max(), 2976)
         self.assertEqual(sorted(set(df["clave"])), ["A1", "B1", "B2"])
 
-    def test_hojas_con_la_numeracion_de_antes_piden_recalcular(self):
-        from Script.nucleo.csv_sae import _escribir_prorrata_anterior  # noqa: F401
+    def test_hojas_con_la_numeracion_de_antes_se_renumeran_solas(self):
+        vieja = pd.DataFrame({"Bloque horario": [-59, -1, 0, 1, 2]})
+        (nueva,) = ventana_anterior.renumerar_de_antes(vieja, registrar=silencio)
+        self.assertEqual(list(nueva["Bloque horario"]), [-60, -2, -1, 1, 2])
+        self.assertEqual(list(vieja["Bloque horario"]), [-59, -1, 0, 1, 2])
+        # Las de ahora no se tocan.
+        actual = pd.DataFrame({"Bloque horario": [-60, -1, 1]})
+        (igual,) = ventana_anterior.renumerar_de_antes(actual, registrar=silencio)
+        self.assertEqual(list(igual["Bloque horario"]), [-60, -1, 1])
 
-        with self.assertRaises(nucleo.ErrorEntrada) as error:
-            ventana_anterior.revisar_sin_cero({-59, 0}, "Calculo E Costos")
-        self.assertIn("Recalcula E Costos, RE545", str(error.exception))
-        ventana_anterior.revisar_sin_cero({-60, -1}, "Calculo E Costos")
+    def test_el_csv_sae_sale_igual_desde_hojas_de_antes(self):
+        from unittest import mock
+        from Script.nucleo import csv_sae
+        from Script.nucleo.csv_sae import nombre_csv_prorrata_anterior
+
+        self.traer()
+        self.traer_retiros()
+        self._pagos({"ecostos", "re545"})
+        principal = nucleo.generar_csv_sae(self.base, "2611", registrar=silencio)
+        esperado = pd.read_csv(principal, encoding="utf-8-sig")
+        prorrata = principal.with_name(nombre_csv_prorrata_anterior("2611"))
+        esperada = pd.read_csv(prorrata, encoding="utf-8-sig")
+
+        original = csv_sae.leer_hoja_calculo
+
+        def de_antes(*args, **kwargs):
+            df = original(*args, **kwargs).copy()
+            q = pd.to_numeric(df["Bloque horario"], errors="coerce")
+            df["Bloque horario"] = q.where(~(q <= 0), q + 1)
+            return df
+
+        avisos = []
+        with mock.patch.object(csv_sae, "leer_hoja_calculo", de_antes):
+            nucleo.generar_csv_sae(self.base, "2611", registrar=avisos.append)
+        self.assertTrue(any("numeracion de antes" in a for a in avisos))
+        pd.testing.assert_frame_equal(
+            pd.read_csv(principal, encoding="utf-8-sig"), esperado)
+        pd.testing.assert_frame_equal(
+            pd.read_csv(prorrata, encoding="utf-8-sig"), esperada)
 
     def test_la_energia_del_31_concilia_y_no_se_pierde(self):
         self.traer()

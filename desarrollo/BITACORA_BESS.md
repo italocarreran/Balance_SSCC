@@ -7659,3 +7659,15 @@ Suite completa OK.
   Costos, RE545 y PRORRATA_RETIROS".
 
 **Verificación:** `test_ofertas_ventana_0.py` (+1). Suite completa OK.
+
+## 2026-12-10 (8) — Hojas con la numeración de antes: se renumeran solas
+
+Al generar el CSV SAE con un 11_ calculado antes del cambio (6), el programa
+se detenía pidiendo recalcular E Costos, RE545 y PRORRATA_RETIROS. No hace
+falta: cada cuarto se calculó igual, solo cambia su etiqueta (-59..0 antes,
+-60..-1 ahora). `ventana_anterior.renumerar_de_antes` detecta el bloque 0 y
+corre en 1 los Bloque horario <= 0 (sobre copias; la planilla no se toca),
+con un aviso en el log. Se aplica al leer las hojas en `generar_csv_sae` y
+en `generar_pagos_bess` (antes del reparto y de la prorrata del mes
+anterior). Se quitó `revisar_sin_cero`. Test: el CSV SAE y el de la prorrata
+del mes anterior salen idénticos desde hojas de antes y de ahora.

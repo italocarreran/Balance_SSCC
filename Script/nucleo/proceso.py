@@ -966,7 +966,6 @@ def _con_prorrata_anterior(
             pedidos.update(int(v) for v in q[q <= 0].dropna().unique())
     if not pedidos or not aamm:
         return fuente_prorrata, None
-    ventana_anterior.revisar_sin_cero(pedidos, "Calculo E Costos / Calculo RE545")
 
     anio, mes = periodo_desde_aamm(validar_aamm(aamm))
     ruta = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
@@ -1338,6 +1337,13 @@ def generar_pagos_bess(
         df_re545_asignacion = (
             df_re545 if df_re545 is not None
             else calculo_existente(HOJA_CALCULO_RE545)
+        )
+        # Hojas guardadas con la numeracion de antes (-59..0): se renumeran
+        # al vuelo, no hay que recalcularlas.
+        from .ventana_anterior import renumerar_de_antes
+
+        df_ecostos_asignacion, df_re545_asignacion = renumerar_de_antes(
+            df_ecostos_asignacion, df_re545_asignacion, registrar=registrar,
         )
         # Quien RECIBE. El Resumen tambien lo necesita (es su columna
         # RECIBE), asi que se calcula una sola vez para las dos hojas.
