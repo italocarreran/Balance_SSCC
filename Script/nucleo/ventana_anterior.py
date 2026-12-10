@@ -220,6 +220,20 @@ def corrido(valor, desfase):
     return valor - (desfase + 1)
 
 
+def revisar_sin_cero(bloques, que):
+    """
+    Un Bloque horario 0 es de la numeracion de antes del 2026-12-10 (el
+    mes anterior iba de -59 a 0): esas hojas hay que recalcularlas.
+    """
+
+    if 0 in set(int(b) for b in bloques):
+        raise ErrorEntrada(
+            f"{que} tiene el bloque 0: se calculo con la numeracion de antes "
+            "(el mes anterior iba de -59 a 0; ahora va de -60 a -1, sin cero). "
+            "Recalcula E Costos, RE545 y PRORRATA_RETIROS y vuelve a intentar."
+        )
+
+
 def sin_correr(valor, desfase):
     """El numero de esa fila en el mes anterior (lo contrario de corrido)."""
 

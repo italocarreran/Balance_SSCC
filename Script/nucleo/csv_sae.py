@@ -334,6 +334,12 @@ def generar_csv_sae(carpeta_base, aamm, registrar=print, progreso=None):
     if progreso:
         progreso(50)
 
+    from .ventana_anterior import revisar_sin_cero
+
+    revisar_sin_cero(
+        bloques_mes_anterior(df_ecostos, df_re545),
+        f"'{HOJA_CALCULO_ECOSTOS}' / '{HOJA_CALCULO_RE545}' de {rutas['salida'].name}",
+    )
     texto, totales, verificaciones = construir_csv_sae(df_ecostos, df_re545, aamm)
 
     saltos = [v for v in verificaciones if "Cambio hora" in v]

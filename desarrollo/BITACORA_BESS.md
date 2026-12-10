@@ -7647,3 +7647,15 @@ en -60..-1, sin 0, con su CMg, Adj SSCC y FD de octubre; el SAE y la
 prorrata aparte con los mismos cuartos). Prorrateo sintético: -60..-1 con
 +60.000 exactos; un bloque 0 se rechaza; septiembre con el 31-08 en -60..-1.
 Suite completa OK.
+
+## 2026-12-10 (7) — Hojas con la numeración de antes: el aviso dice qué recalcular
+
+- Al usuario le salió "retiros_y_prorrata_por_medidor_2610.parquet no trae
+  retiros para 1 cuarto(s) de la ventana 0 (Bloque_15min [0])": su E Costos
+  / RE545 de noviembre eran de antes de (6) (el 31-10 en -59..0). El bloque
+  0 ya no existe y el aviso culpaba al parquet.
+- `ventana_anterior.revisar_sin_cero`: si las hojas traen un bloque 0 (del
+  mes anterior), el CSV SAE y PRORRATA_RETIROS se detienen con "Recalcula E
+  Costos, RE545 y PRORRATA_RETIROS".
+
+**Verificación:** `test_ofertas_ventana_0.py` (+1). Suite completa OK.
