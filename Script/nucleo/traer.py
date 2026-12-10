@@ -511,21 +511,23 @@ def traer_11_anterior(carpeta_base, aamm, origen, registrar=print, progreso=None
 
 def traer_retiros_anterior(carpeta_base, aamm, origen=None, registrar=print, progreso=None):
     """
-    Copia el parquet de retiros y prorrata por medidor del mes anterior (el
-    del Definitivo) a <BESS>/Mes anterior/retiros_y_prorrata_por_medidor_<AAMM
-    anterior>.parquet. 'origen' es el archivo o su carpeta; sin origen, la
-    carpeta del parametro CARPETA_PAGO_LATERAL_MEDIDOR. Revisa que su
-    Clave_Anio_Mes sea la del mes anterior. Devuelve la ruta copiada.
+    Trae a <BESS>/Mes anterior/retiros_y_prorrata_por_medidor_<AAMM
+    anterior>.parquet SOLO el ultimo dia (con margen) del parquet de retiros
+    y prorrata por medidor del mes anterior (el del Definitivo): es lo unico
+    que usa el SAE (la ventana 0) y el archivo entero pesa cientos de MB
+    (pedido 2026-12-10: "se demora mucho en traer"). 'origen' es el archivo
+    o su carpeta; sin origen, la carpeta CARPETA_PAGO_LATERAL_MEDIDOR.
+    Revisa que su Clave_Anio_Mes sea la del mes anterior. Devuelve la ruta.
     """
 
-    import shutil
+    import pyarrow.parquet as pq
 
     from .parametros import NOMBRE_RETIROS_PARQUET
     from .rutas import (
         carpeta_pago_lateral, mes_anterior, nombre_retiros_anterior,
         periodo_desde_aamm,
     )
-    from .ventana_anterior import claves_mes_retiros
+    from .ventana_anterior import columnas_retiros, cuartos_del_calendario
 
     aamm = validar_aamm(aamm)
     anio, mes = periodo_desde_aamm(aamm)
@@ -550,29 +552,50 @@ def traer_retiros_anterior(carpeta_base, aamm, origen=None, registrar=print, pro
     if not archivo.is_file():
         raise ErrorEntrada(f"No se encontro {archivo}.")
 
-    registrar(f"Revisando el mes de {archivo.name}...")
+    # El ultimo dia del mes desde las 00:00, con 4 horas de margen por si
+    # la numeracion de cuartos del parquet no calza con el calendario.
+    ultimo = cuartos_del_calendario(anio_a, mes_a)
+    desde = ultimo - 4 * 28 + 1
     try:
-        claves = claves_mes_retiros(archivo)
+        columnas = columnas_retiros(archivo)
+        registrar(
+            f"Leyendo de {archivo} solo los cuartos {desde} a {ultimo} "
+            f"(el ultimo dia de {aamm_a})..."
+        )
+        if progreso:
+            progreso(10)
+        tabla = pq.read_table(archivo, columns=columnas,
+                              filters=[("Cuarto de Hora", ">=", desde)])
     except ErrorEntrada:
         raise
     except Exception as error:  # noqa: BLE001
         raise ErrorEntrada(f"No se pudo leer {archivo.name}: {error}") from error
+    if progreso:
+        progreso(70)
+    if tabla.num_rows == 0:
+        raise ErrorEntrada(
+            f"{archivo.name} no trae cuartos desde el {desde}: no es de {aamm_a} "
+            "o esta incompleto."
+        )
+    claves = {str(v).strip() for v in tabla.column("Clave_Anio_Mes").unique().to_pylist()}
     if claves != {aamm_a}:
         raise ErrorEntrada(
             f"{archivo.name} no es de {aamm_a}: su Clave_Anio_Mes trae {sorted(claves)}."
         )
-    if progreso:
-        progreso(30)
 
     destino_dir = rutas["mes_anterior_dir"]
     destino_dir.mkdir(parents=True, exist_ok=True)
     destino = destino_dir / nombre_retiros_anterior(anio, mes)
-    registrar(f"Copiando {archivo} a {destino}...")
+    temporal = destino.with_suffix(".parquet.tmp")
     try:
-        shutil.copy2(archivo, destino)
+        pq.write_table(tabla, temporal, compression="zstd")
+        temporal.replace(destino)
     except OSError as error:
-        raise ErrorEntrada(f"No se pudo copiar {archivo.name}: {error}") from error
+        raise ErrorEntrada(f"No se pudo escribir {destino.name}: {error}") from error
     if progreso:
         progreso(100)
-    registrar(f"Listo: {destino}")
+    registrar(
+        f"Listo: {destino} ({tabla.num_rows:,} filas del ultimo dia, "
+        f"{destino.stat().st_size / 1e6:,.1f} MB)"
+    )
     return destino

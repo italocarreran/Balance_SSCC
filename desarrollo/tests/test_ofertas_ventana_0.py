@@ -205,6 +205,11 @@ class TraerYArbol(Caso):
         self.assertEqual(copiado.parent, self.dir_antes)
         filas = {f["id"]: f for f in nucleo.revisar_estructura(self.base, "2611")[1]}
         self.assertEqual(filas[nucleo.ID_FILA_RETIROS_ANTERIOR]["estado"], "ok")
+        # "Origen: ..." como en CMg y FD, con link a la carpeta de T:.
+        self.assertEqual(filas[nucleo.ID_FILA_RETIROS_ANTERIOR]["origen"]["id"], "retiros_anterior")
+        self.assertEqual(filas[nucleo.ID_FILA_MES_ANTERIOR]["origen"]["id"], "once_anterior")
+        self.assertEqual(nucleo.ruta_origen("retiros_anterior", "2611"),
+                         nucleo.carpeta_pago_lateral(2026, 11))
         filas = {f["id"]: f for f in nucleo.revisar_estructura(self.base, "2610")[1]}
         self.assertNotIn(nucleo.ID_FILA_RETIROS_ANTERIOR, filas)
 
@@ -347,6 +352,33 @@ class CalculoConElMesAnterior(Caso):
         self.assertIn("retiros_y_prorrata_por_medidor_2610.parquet", str(error.exception))
         # Sin el, tampoco queda un SAE_AAMM.csv sin esos pagos.
         self.assertFalse((self.base / nucleo.nombre_csv_sae("2611")).exists())
+
+    def test_si_cambia_el_parquet_el_csv_sae_queda_viejo(self):
+        self.traer()
+        parquet = self.traer_retiros()
+        self._pagos({"ecostos", "re545"})
+        principal = nucleo.generar_csv_sae(self.base, "2611", registrar=silencio)
+
+        def estado():
+            filas = {f["id"]: f for f in nucleo.revisar_estructura(self.base, "2611")[1]}
+            return filas["sae_csv"]
+
+        self.assertEqual(estado()["estado"], "ok")
+        despues = principal.stat().st_mtime + 60
+        os.utime(parquet, (despues, despues))
+        fila = estado()
+        self.assertEqual(fila["estado"], "pendiente")
+        self.assertTrue(fila.get("desactualizada"))
+        self.assertIn(parquet.name, fila["detalle"])
+
+    def test_traer_lee_solo_el_ultimo_dia(self):
+        carpeta = self.base.parent / "T2"
+        escribir_retiros(carpeta / "retiros_y_prorrata_por_medidor.parquet",
+                         cuartos=range(1, 2977))
+        copia = nucleo.traer_retiros_anterior(self.base, "2611", carpeta, registrar=silencio)
+        cuartos = pd.read_parquet(copia)["Cuarto de Hora"]
+        # El 31-10 (2881..2976) y 4 horas de margen del 30.
+        self.assertEqual((cuartos.min(), cuartos.max()), (2976 - 111, 2976))
 
     def test_el_csv_sae_deja_el_31_aparte_y_prorrateado(self):
         from Script.nucleo.csv_sae import nombre_csv_mes_anterior, nombre_csv_retiros_anterior

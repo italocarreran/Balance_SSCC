@@ -491,15 +491,18 @@ def _columnas_parquet(ruta):
     return list(pq.ParquetFile(ruta).schema_arrow.names)
 
 
-def claves_mes_retiros(ruta):
-    """Los Clave_Anio_Mes (texto) que trae el parquet."""
+def columnas_retiros(ruta):
+    """Las columnas del parquet que usa el SAE (las que trae Traer)."""
 
-    import pyarrow.parquet as pq
-
-    if "Clave_Anio_Mes" not in _columnas_parquet(ruta):
-        raise ErrorEntrada(f"{Path(ruta).name} no trae la columna Clave_Anio_Mes.")
-    tabla = pq.read_table(ruta, columns=["Clave_Anio_Mes"])
-    return {str(v).strip() for v in tabla.column(0).unique().to_pylist()}
+    nombres = _columnas_parquet(ruta)
+    faltan = [c for c in COLUMNAS_RETIROS if c not in nombres]
+    if faltan:
+        raise ErrorEntrada(f"{Path(ruta).name} no trae las columnas {faltan}.")
+    clave = "clave" if "clave" in nombres else "medidor" if "medidor" in nombres else None
+    if clave is None:
+        raise ErrorEntrada(f"{Path(ruta).name} no trae 'clave' ni 'medidor'.")
+    tipo = "Tipo" if "Tipo" in nombres else "tipo" if "tipo" in nombres else None
+    return list(COLUMNAS_RETIROS) + [clave] + ([tipo] if tipo else [])
 
 
 def leer_retiros_anterior(ruta, cuartos_del_mes_anterior):
@@ -512,15 +515,10 @@ def leer_retiros_anterior(ruta, cuartos_del_mes_anterior):
     import pyarrow.parquet as pq
 
     ruta = Path(ruta)
-    nombres = _columnas_parquet(ruta)
-    faltan = [c for c in COLUMNAS_RETIROS if c not in nombres]
-    if faltan:
-        raise ErrorEntrada(f"{ruta.name} no trae las columnas {faltan}.")
-    clave = "clave" if "clave" in nombres else "medidor" if "medidor" in nombres else None
-    if clave is None:
-        raise ErrorEntrada(f"{ruta.name} no trae 'clave' ni 'medidor'.")
+    columnas = columnas_retiros(ruta)
+    nombres = set(columnas)
+    clave = "clave" if "clave" in nombres else "medidor"
     tipo = "Tipo" if "Tipo" in nombres else "tipo" if "tipo" in nombres else None
-    columnas = list(COLUMNAS_RETIROS) + [clave] + ([tipo] if tipo else [])
     pedidos = sorted(int(q) for q in cuartos_del_mes_anterior)
     tabla = pq.read_table(ruta, columns=columnas,
                           filters=[("Cuarto de Hora", "in", pedidos)])

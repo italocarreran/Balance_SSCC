@@ -7573,3 +7573,21 @@ no genera nada). La corrida de noviembre reparte 25/75 por suministrador y
 CSV generados por Balance_BESS: +60.000 exactos en PAGO_EMPRESAS_BESS y en
 9_Pagos_Retiros (por medidor); sin los archivos, igual que la v10. Suite
 completa OK.
+
+## 2026-12-10 (4) — Mes anterior: "Origen" en la ventana, Traer liviano del parquet y el SAE queda viejo si cambia
+
+- Pedidos del usuario: "en la ventana pon el origen como en el cmg, fd,
+  etc"; "se demora mucho en traer, es por el peso? [...] 904.484 KB"; "si
+  cambia, debe afectar la linea del csv sae".
+- **Origen:** las dos filas de `Mes anterior/` dicen "Origen: ..." con link
+  (origenes.py): el parquet, a la carpeta `01 PAGO LATERAL POR MEDIDOR` del
+  Definitivo del mes anterior; el 11_, a la carpeta del balance Definitivo
+  del mes anterior anotada en la ventana.
+- **Traer:** ya no copia el parquet entero. Lee de T: solo los cuartos del
+  último día con 4 horas de margen (lo único que usa el SAE) y las columnas
+  que usa, y escribe un parquet chico. Con el archivo ordenado por cuarto
+  (lo normal), en una prueba de 9 M filas leyó el 6 % del archivo.
+- **Vigencia:** la fila del CSV SAE usa el parquet y el 11_ anterior: si
+  cualquiera es más nuevo que el CSV, pasa a pendiente ("desactualizado").
+
+**Verificación:** `test_ofertas_ventana_0.py` (27, +2). Suite completa OK.

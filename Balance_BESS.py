@@ -913,7 +913,22 @@ def main():
         def trabajo():
 
             try:
-                ruta = nucleo.ruta_origen(id_origen, aamm)
+                if id_origen == "once_anterior":
+                    # La carpeta del Definitivo del mes anterior es de la
+                    # config de la ventana, no de nucleo.
+                    anio, mes = nucleo.periodo_desde_aamm(nucleo.validar_aamm(aamm))
+                    anio_a, mes_a = nucleo.mes_anterior(anio, mes)
+                    aamm_a = f"{anio_a % 100:02d}{mes_a:02d}"
+                    ruta = carpeta_del_balance(aamm_a, "Definitivo")
+                    if not ruta:
+                        root.after(
+                            0, log,
+                            f"El balance Definitivo de {aamm_a} no tiene carpeta "
+                            f"anotada: abrelo una vez en esta ventana o usa Traer.",
+                        )
+                        return
+                else:
+                    ruta = nucleo.ruta_origen(id_origen, aamm)
             except Exception as error:
                 root.after(0, log, f"No se pudo resolver el origen: {error}")
                 return

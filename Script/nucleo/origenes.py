@@ -60,7 +60,27 @@ ORIGENES = {
         "CTF_AAMM.csv del DCO",
         lambda aamm: indices_fma.ruta_origen_ctf(aamm),
     ),
+    # El parquet de retiros por medidor del Definitivo del mes anterior.
+    "retiros_anterior": (
+        "Origen",
+        "PAGO LATERAL POR MEDIDOR (Definitivo mes anterior)",
+        lambda aamm: _carpeta_pago_lateral(aamm),
+    ),
+    # El 11_ del Definitivo del mes anterior: su carpeta la conoce la
+    # ventana (las carpetas de los balances son de su config), asi que la
+    # resuelve ella (ver ID_ORIGEN_11_ANTERIOR en Balance_BESS.py).
+    "once_anterior": (
+        "Origen",
+        "balance Definitivo del mes anterior",
+        lambda aamm: None,
+    ),
 }
+
+
+def _carpeta_pago_lateral(aamm):
+    from .rutas import carpeta_pago_lateral, periodo_desde_aamm, validar_aamm
+
+    return carpeta_pago_lateral(*periodo_desde_aamm(validar_aamm(aamm)))
 
 
 def origen(id_origen):

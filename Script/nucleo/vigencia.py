@@ -34,9 +34,15 @@ from .sellos import leer_sellos
 # Filas del arbol que una tarea usa sin requerirlas: {id de tarea: (filas)}.
 def _usos_opcionales():
     from .reasignaciones import ID_FILA_REASIGNACIONES, TAREA_QUE_LO_USA
-    from .rutas import ID_FILA_MES_ANTERIOR, TAREAS_MES_ANTERIOR
+    from .rutas import (
+        ID_FILA_MES_ANTERIOR, ID_FILA_RETIROS_ANTERIOR, TAREAS_MES_ANTERIOR,
+    )
 
     usos = {tarea: (ID_FILA_MES_ANTERIOR,) for tarea in TAREAS_MES_ANTERIOR}
+    # El SAE reparte la ventana del mes anterior con el parquet de retiros
+    # de ese mes y numera sus cuartos con el 11_ anterior: si cambia
+    # cualquiera de los dos, el CSV queda viejo (pedido 2026-12-10).
+    usos["sae_csv"] = (ID_FILA_RETIROS_ANTERIOR, ID_FILA_MES_ANTERIOR)
     usos[TAREA_QUE_LO_USA] = usos.get(TAREA_QUE_LO_USA, ()) + (ID_FILA_REASIGNACIONES,)
     return usos
 
