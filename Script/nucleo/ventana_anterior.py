@@ -466,3 +466,69 @@ def leer_prorrata_anterior(ruta_11, cuartos_pedidos, registrar=print,
         + (f"; {len(faltan)} sin prorrata alla." if faltan else ".")
     )
     return df
+
+
+# ============================================================
+# RETIROS Y PRORRATA POR MEDIDOR (PARQUET DEL PRORRATEO)
+# ============================================================
+#
+# El parquet que usa el programa de prorrateo de sobrecostos
+# (retiros_y_prorrata_por_medidor.parquet, del Definitivo del mes
+# anterior). Con el se reparten los pagos de la ventana 0 que son del mes
+# anterior igual que ese programa reparte los del mes (pedido 2026-12-10):
+#   - por suministrador: Medida_kWh del suministrador / la del cuarto;
+#   - por medidor: Prorrata de la fila (su columna "Prorrata").
+
+COLUMNAS_RETIROS = (
+    "Clave_Anio_Mes", "nombre_barra", "tension", "nombre_barra_cmg",
+    "Suministrador", "Retiro", "Cuarto de Hora", "Medida_kWh", "Prorrata",
+)
+
+
+def _columnas_parquet(ruta):
+    import pyarrow.parquet as pq
+
+    return list(pq.ParquetFile(ruta).schema_arrow.names)
+
+
+def claves_mes_retiros(ruta):
+    """Los Clave_Anio_Mes (texto) que trae el parquet."""
+
+    import pyarrow.parquet as pq
+
+    if "Clave_Anio_Mes" not in _columnas_parquet(ruta):
+        raise ErrorEntrada(f"{Path(ruta).name} no trae la columna Clave_Anio_Mes.")
+    tabla = pq.read_table(ruta, columns=["Clave_Anio_Mes"])
+    return {str(v).strip() for v in tabla.column(0).unique().to_pylist()}
+
+
+def leer_retiros_anterior(ruta, cuartos_del_mes_anterior):
+    """
+    Las filas del parquet de los cuartos pedidos (numerados como en ese
+    mes: 2917..2976 para el 31-10 desde las 10:00), con las columnas
+    'clave' (o 'medidor') y 'Tipo_ret' (de 'Tipo'/'tipo') normalizadas.
+    """
+
+    import pyarrow.parquet as pq
+
+    ruta = Path(ruta)
+    nombres = _columnas_parquet(ruta)
+    faltan = [c for c in COLUMNAS_RETIROS if c not in nombres]
+    if faltan:
+        raise ErrorEntrada(f"{ruta.name} no trae las columnas {faltan}.")
+    clave = "clave" if "clave" in nombres else "medidor" if "medidor" in nombres else None
+    if clave is None:
+        raise ErrorEntrada(f"{ruta.name} no trae 'clave' ni 'medidor'.")
+    tipo = "Tipo" if "Tipo" in nombres else "tipo" if "tipo" in nombres else None
+    columnas = list(COLUMNAS_RETIROS) + [clave] + ([tipo] if tipo else [])
+    pedidos = sorted(int(q) for q in cuartos_del_mes_anterior)
+    tabla = pq.read_table(ruta, columns=columnas,
+                          filters=[("Cuarto de Hora", "in", pedidos)])
+    df = tabla.to_pandas()
+    df = df.rename(columns={clave: "clave"})
+    df["Tipo_ret"] = df.pop(tipo) if tipo else pd.NA
+    df["Cuarto de Hora"] = pd.to_numeric(df["Cuarto de Hora"], errors="coerce")
+    df["Medida_kWh"] = pd.to_numeric(df["Medida_kWh"], errors="coerce").fillna(0.0)
+    df["Prorrata"] = pd.to_numeric(df["Prorrata"], errors="coerce").fillna(0.0)
+    df["Suministrador"] = df["Suministrador"].astype("string").str.strip()
+    return df

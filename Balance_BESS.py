@@ -1244,6 +1244,9 @@ def main():
         if id_fila == nucleo.ID_FILA_MES_ANTERIOR:
             return ("Traer", traer_11_anterior)
 
+        if id_fila == nucleo.ID_FILA_RETIROS_ANTERIOR:
+            return ("Traer", traer_retiros_anterior)
+
         # Los botones dicen SOLO el verbo (pedido del usuario): de que
         # hoja se trata ya lo dice la fila en la que esta el boton.
         if id_fila == "pagos:compensacion_central":
@@ -1791,6 +1794,7 @@ def main():
         "generar_fma": "Generar FMA",
         "traer_subastas": "Traer subastas",
         "traer_11_anterior": "Traer el 11_ del mes anterior",
+        "traer_retiros_anterior": "Traer los retiros por medidor del mes anterior",
         "consolidar_subastas": "Consolidar subastas",
         "generar_cmg": "Generar cmg.xlsx",
         "generar_medidas_sae": "Actualizar Medidas_SAE",
@@ -2050,6 +2054,56 @@ def main():
         lanzar(
             nucleo.traer_11_anterior,
             dict(carpeta_base=ruta, aamm=aamm, origen=str(archivo)),
+            f"{nucleo.CARPETA_MES_ANTERIOR}/",
+        )
+
+    def traer_retiros_anterior():
+        """
+        Copia a <BESS>/Mes anterior/ el parquet de retiros y prorrata por
+        medidor del Definitivo del mes anterior (T:\\...\\01 PAGO LATERAL
+        POR MEDIDOR, ver nucleo.CARPETA_PAGO_LATERAL_MEDIDOR). Si esa
+        carpeta no esta o no lo trae, se elige el archivo.
+        """
+
+        ruta = caso_listo()
+        if ruta is None:
+            return
+
+        aamm = var_aamm.get().strip()
+        try:
+            nucleo.validar_aamm(aamm)
+        except nucleo.ErrorEntrada as error:
+            messagebox.showwarning("Falta el periodo", str(error))
+            return
+
+        anio, mes = nucleo.periodo_desde_aamm(aamm)
+        carpeta = nucleo.carpeta_pago_lateral(anio, mes)
+        try:
+            hay = carpeta.is_dir() and any(
+                a.suffix.lower() == ".parquet" for a in carpeta.iterdir()
+            )
+        except OSError:
+            hay = False
+        origen = str(carpeta) if hay else ""
+        if not origen:
+            messagebox.showinfo(
+                "Elegir el parquet de retiros",
+                f"No se encontro el parquet en:\n{carpeta}\n\nElegilo a mano: "
+                f"retiros_y_prorrata_por_medidor.parquet del Definitivo del "
+                f"mes anterior.",
+            )
+            elegido = filedialog.askopenfilename(
+                title="Retiros y prorrata por medidor (mes anterior, Definitivo)",
+                initialdir=str(carpeta) if carpeta.is_dir() else str(Path(ruta).parent),
+                filetypes=[("Parquet", "*.parquet")], parent=root,
+            )
+            if not elegido:
+                return
+            origen = elegido
+
+        lanzar(
+            nucleo.traer_retiros_anterior,
+            dict(carpeta_base=ruta, aamm=aamm, origen=origen),
             f"{nucleo.CARPETA_MES_ANTERIOR}/",
         )
 

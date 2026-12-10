@@ -23,10 +23,12 @@ Desde 2026-10-06 la bitácora está separada en dos: esta, del BESS (`Balance_BE
   anterior en `BESS/Mes anterior/`. Falta: correr noviembre real en
   Windows (boton Traer -> 11_ de octubre; regenerar Ofertas SSCC, E Costos,
   RE545 y PRORRATA_RETIROS) y ver la fila nueva y su boton en la ventana.
-- **SAE_AAMM.csv con Bloque_15min <= 0 (2026-12-09 (3)):** desde noviembre
-  el CSV trae los cuartos de la ventana 0 del mes anterior con su fecha
-  real y bloque <= 0 (el usuario confirmó que van). Falta adaptar el código
-  de la persona que recibe el CSV (fuera de este repositorio) para que los lea.
+- **SAE de la ventana del mes anterior (2026-12-10 (2) y (3)):** hecho en
+  Balance_BESS y en la v11 del programa de prorrateo
+  (`desarrollo/prorrateo_externo/`). Falta: correr noviembre real (Traer el
+  11_ y el parquet de octubre en `Mes anterior/`, generar el SAE) y entregar
+  la v11 a quien corre el prorrateo. Reliquidaciones: por ahora siempre el
+  Definitivo del mes anterior ("después lo vemos para reliquidación").
 - **Obs. O2026-0052689, AES (2026-11-18 (8)):** pendiente, probablemente
   no se acoge. `C2_SOLO_INYECCION` queda en False (cálculo de siempre); en
   octubre la regla daba +$77 MM en RE545. Notas en `docs/Obs_O2026-0052689_*`.
@@ -7495,3 +7497,79 @@ completa OK.
 
 **Verificación:** `test_ofertas_ventana_0.py` (18, +1: sin el arreglo da
 63 h contra 48; con él, iguales y sin alerta). Suite completa OK.
+
+## 2026-12-10 (2) — SAE: la ventana del mes anterior va aparte, ya prorrateada; v11 del prorrateo
+
+- Pedido del usuario: "la prorrata de la ventana parcial del último mes la
+  voy a calcular yo por mi lado [...] en otra hoja va a ir la prorrata de la
+  ventana parcial del mes anterior [...] modificar el [programa de
+  prorrateo] para que sume lo de la hoja [...] todo va con la clave AAMM del
+  mes de facturación". Entregó `Prorratea_Sobrecostos_CO_modificado_v10.py`,
+  el `4_REMUNERACIÓN_SC_CO_Y_Pagos_Retiros_2610_R01P.xlsx` y el
+  `9_Pagos_Retiros_2610.csv` de octubre.
+- Por qué no podían seguir en SAE_AAMM.csv: el paso 01 del prorrateo cruza
+  cada pago con la prorrata de retiros del mes por cuarto (INNER): los
+  Bloque_15min <= 0 se perdían sin aviso (y en septiembre el cruce se cae por
+  fechas fuera del mes).
+- **Balance_BESS (`nucleo/csv_sae.py`):** SAE_AAMM.csv queda solo con los
+  cuartos del mes. Los del mes anterior van a
+  `SAE_AAMM_ventana_mes_anterior.csv` (un CSV no tiene hojas): Clave_Anio_Mes
+  (AAMM del caso), Fecha_Hora real, Bloque_15min (<= 0),
+  Bloque_15min_mes_anterior (su número en ese mes), CONFIGURACION,
+  Suministrador, Prorrata, Pago (6 decimales), Tipo_pago (BESS). El pago de
+  cada cuarto y configuración se reparte por peso con la prorrata del
+  Cuadro N° 2 de PRORRATA_RETIROS del 11_ anterior (la misma que usa la
+  hoja PRORRATA_RETIROS). Sin el 11_ anterior, o con cuartos sin prorrata,
+  no se genera ninguno de los dos CSV (error con el monto).
+- **Prorrateo v11:** paso 00, el SAE principal con Bloque_15min <= 0 se
+  rechaza. Paso 01 (`CSV_SAE_MES_ANTERIOR`, opcional), lo ya repartido se
+  suma sin volver a prorratear: (a) a PAGO_RETIRO / 9_Pagos_Retiros, una fila
+  por Suministrador y Tipo_pago, con Clave_Anio_Mes = AAMM y Retiro/clave =
+  `VENTANA_0_MES_ANTERIOR` (sin detalle por medidor: la prorrata viene por
+  suministrador); (b) a pagos_prorrateados, una fila por cuarto,
+  configuración y suministrador, que alimenta PAGO_EMPRESAS_BESS (RECIBE la
+  empresa de la central, PAGA el suministrador). Controles: clave del mes,
+  suministradores en coordinados y total conservado.
+
+**Verificación:** `test_ofertas_ventana_0.py` (21, +3: reparto por peso,
+sin prorrata, y la corrida de noviembre: CSV principal sin bloques <= 0, el
+aparte con el 31-10 de 10:00 a 24:00 repartido 25/75 y con el mismo total
+que las dos hojas). Prorrateo: corrida sintética de 2611 con v10, v11 sin el
+archivo (mismo resultado salvo redondeos 1e-11 de DuckDB) y v11 con el
+archivo (+60.000 exactos en PAGO_EMPRESAS_BESS y 9_Pagos_Retiros); un SAE
+viejo con bloque 0 se rechaza. Suite completa OK.
+
+## 2026-12-10 (3) — Parquet de retiros por medidor del mes anterior: botón Traer y reparto por medidor
+
+- Pedido del usuario: "hay que agregar el parquet de entrada a la ventana
+  con un botón de traer. T:\\Facturacion\\Plabacom\\2026\\2610\\02
+  Definitivo\\01 PAGO LATERAL POR MEDIDOR [...] siempre se toma def. Después
+  lo vemos para reliquidación."
+- **Árbol:** fila nueva bajo `Mes anterior/` (`ID_FILA_RETIROS_ANTERIOR`),
+  desde noviembre 2026. Botón Traer: busca el
+  `retiros_y_prorrata_por_medidor*.parquet` en
+  `CARPETA_PAGO_LATERAL_MEDIDOR` (parametros.py, con `{anio}` y `{aamm}` del
+  mes anterior); si no está, se elige a mano. Revisa que su `Clave_Anio_Mes`
+  sea el mes anterior y lo copia como
+  `retiros_y_prorrata_por_medidor_<AAMM anterior>.parquet`.
+- **SAE:** la prorrata de la ventana del mes anterior ya no sale del 11_
+  anterior sino del parquet, igual que la calcula el paso 01 del prorrateo:
+  por suministrador, Medida_kWh del suministrador / la del cuarto
+  (`SAE_AAMM_ventana_mes_anterior.csv`); por medidor, la columna Prorrata
+  de cada fila por el pago del cuarto (`SAE_AAMM_ventana_mes_anterior_retiros.csv`,
+  mismas columnas que PAGO_RETIRO, Clave_Anio_Mes = AAMM). Se leen solo los
+  cuartos de la ventana (filtro de pyarrow). Sin el parquet no se genera
+  ningún CSV.
+- **Prorrateo v11:** PAGO_RETIRO / 9_Pagos_Retiros toman las filas por
+  medidor (ya no la fila por suministrador `VENTANA_0_MES_ANTERIOR`). Un
+  medidor con BESS en el mes y en la ventana queda en UNA fila (se suman):
+  (clave, Suministrador, Tipo_pago) sigue único. Columnas en el orden de
+  siempre.
+
+**Verificación:** `test_ofertas_ventana_0.py` (25, +4: Traer y árbol, otro
+mes rechazado, la ruta de T: para enero 2027 -> 2612, y el SAE sin parquet
+no genera nada). La corrida de noviembre reparte 25/75 por suministrador y
+25/50/25 por medidor con el mismo total que las dos hojas. Prorrateo con los
+CSV generados por Balance_BESS: +60.000 exactos en PAGO_EMPRESAS_BESS y en
+9_Pagos_Retiros (por medidor); sin los archivos, igual que la v10. Suite
+completa OK.

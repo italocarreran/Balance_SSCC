@@ -46,6 +46,17 @@ PRIMER_MES_VENTANA_0_COMPLETA = (2026, 11)
 # el ultimo archivo 11". La trae el boton "Traer" de su fila.
 CARPETA_MES_ANTERIOR = "Mes anterior"
 
+# Retiros y prorrata por medidor del mes anterior (el parquet del programa
+# de prorrateo de sobrecostos, siempre el Definitivo: pedido 2026-12-10).
+# Con el, los pagos de la ventana 0 que son del mes anterior se reparten
+# por medidor en el SAE (ver csv_sae.py). El boton Traer lo busca en esta
+# carpeta ({anio}: 2026, {aamm}: 2610 = el mes anterior); si no esta, se
+# elige a mano. La copia en 'Mes anterior/' lleva el AAMM en el nombre.
+CARPETA_PAGO_LATERAL_MEDIDOR = (
+    r"T:\Facturacion\Plabacom\{anio}\{aamm}\02 Definitivo\01 PAGO LATERAL POR MEDIDOR"
+)
+NOMBRE_RETIROS_PARQUET = "retiros_y_prorrata_por_medidor"
+
 # Umbral de la columna O. La planilla usa 6%.
 UMBRAL_SOC = 0.06
 
