@@ -407,6 +407,14 @@ class CalculoConElMesAnterior(Caso):
         self.assertEqual(df["Cuarto de Hora mes anterior"].max(), 2976)
         self.assertEqual(sorted(set(df["clave"])), ["A1", "B1", "B2"])
 
+    def test_hojas_con_la_numeracion_de_antes_piden_recalcular(self):
+        from Script.nucleo.csv_sae import _escribir_prorrata_anterior  # noqa: F401
+
+        with self.assertRaises(nucleo.ErrorEntrada) as error:
+            ventana_anterior.revisar_sin_cero({-59, 0}, "Calculo E Costos")
+        self.assertIn("Recalcula E Costos, RE545", str(error.exception))
+        ventana_anterior.revisar_sin_cero({-60, -1}, "Calculo E Costos")
+
     def test_la_energia_del_31_concilia_y_no_se_pierde(self):
         self.traer()
         lineas = self._pagos({"ecostos", "re545"})
