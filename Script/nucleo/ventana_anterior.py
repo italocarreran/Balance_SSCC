@@ -220,18 +220,36 @@ def corrido(valor, desfase):
     return valor - (desfase + 1)
 
 
-def revisar_sin_cero(bloques, que):
+def renumerar_de_antes(*hojas, registrar=print, que="Calculo E Costos / Calculo RE545"):
     """
-    Un Bloque horario 0 es de la numeracion de antes del 2026-12-10 (el
-    mes anterior iba de -59 a 0): esas hojas hay que recalcularlas.
+    Hojas calculadas antes del 2026-12-10 (6) numeraban el mes anterior de
+    -59 a 0; ahora va de -60 a -1, sin cero. El calculo de cada cuarto es el
+    mismo (solo cambia la etiqueta), asi que no hay que recalcularlas: si
+    traen el bloque 0, sus Bloque horario <= 0 se corren en 1 (copias; las
+    hojas originales no se tocan). Devuelve las hojas en el mismo orden.
     """
 
-    if 0 in set(int(b) for b in bloques):
-        raise ErrorEntrada(
-            f"{que} tiene el bloque 0: se calculo con la numeracion de antes "
-            "(el mes anterior iba de -59 a 0; ahora va de -60 a -1, sin cero). "
-            "Recalcula E Costos, RE545 y PRORRATA_RETIROS y vuelve a intentar."
-        )
+    con_bloque = [df for df in hojas if df is not None and "Bloque horario" in df.columns]
+    previos = set()
+    for df in con_bloque:
+        q = pd.to_numeric(df["Bloque horario"], errors="coerce")
+        previos.update(int(v) for v in q[q <= 0].dropna().unique())
+    if 0 not in previos:
+        return hojas
+    registrar(
+        f"  {que}: el mes anterior viene con la numeracion de antes "
+        f"({min(previos)} a 0); se toma como {min(previos) - 1} a -1."
+    )
+    salida = []
+    for df in hojas:
+        if df is None or "Bloque horario" not in df.columns:
+            salida.append(df)
+            continue
+        df = df.copy()
+        q = pd.to_numeric(df["Bloque horario"], errors="coerce")
+        df["Bloque horario"] = q.where(~(q <= 0), q - 1)
+        salida.append(df)
+    return tuple(salida)
 
 
 def sin_correr(valor, desfase):
