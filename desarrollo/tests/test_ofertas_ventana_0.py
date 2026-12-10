@@ -397,6 +397,9 @@ class CalculoConElMesAnterior(Caso):
         self.assertTrue(antes["Fecha_Hora"].str.startswith("31-10-2026").all())
         self.assertEqual(antes["Bloque_15min"].min(), -60)
         self.assertEqual(antes["Bloque_15min"].max(), -1)
+        # Ordenado de -60 en adelante, sin saltos de orden.
+        self.assertTrue(sae["Bloque_15min"].is_monotonic_increasing)
+        self.assertEqual(sae["Bloque_15min"].iloc[0], -60)
         df = pd.read_csv(principal.with_name(nombre_csv_prorrata_anterior("2611")),
                          encoding="utf-8-sig")
         self.assertEqual(set(df["Clave_Anio_Mes"]), {2610})
