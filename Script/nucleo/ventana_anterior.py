@@ -208,8 +208,26 @@ def revisar_calendario(ruta_11, anio, mes, cuartos, registrar=print, etapa="Vent
     return False
 
 
+def corrido(valor, desfase):
+    """
+    El numero (hora o cuarto) de una fila del mes anterior en este mes:
+    espejo de los del mes, que van de 1 en adelante, los del mes anterior
+    van de -1 para atras, sin cero (pedido del usuario 2026-12-10: "si
+    toma el cero es dificil saber si ese bloque cero es de nov o oct").
+    'desfase' es el ultimo numero del mes anterior: ese queda en -1.
+    """
+
+    return valor - (desfase + 1)
+
+
+def sin_correr(valor, desfase):
+    """El numero de esa fila en el mes anterior (lo contrario de corrido)."""
+
+    return valor + desfase + 1
+
+
 def _correr(serie, desfase):
-    return pd.to_numeric(serie, errors="coerce") - desfase
+    return corrido(pd.to_numeric(serie, errors="coerce"), desfase)
 
 
 def _correr_fd(df_fd, desfase):
@@ -228,7 +246,7 @@ def _correr_fd(df_fd, desfase):
         df.iloc[:, i] = _correr(df.iloc[:, i], desfase)
     if "id" in df.columns and "Unidad" in df.columns:
         df["id"] = _id_fd(hora, df["Unidad"])
-    return df[hora > -_HORAS_ULTIMO_DIA].reset_index(drop=True)
+    return df[hora >= -_HORAS_ULTIMO_DIA].reset_index(drop=True)
 
 
 def leer_ventana_anterior(ruta_11, anio, mes, registrar=print,
@@ -288,11 +306,11 @@ def leer_ventana_anterior(ruta_11, anio, mes, registrar=print,
     cmg = df_cmg.copy()
     columna_cuarto = cmg.columns[7]
     cmg[columna_cuarto] = _correr(cmg[columna_cuarto], cuartos)
-    cmg = cmg[cmg[columna_cuarto] > -4 * _HORAS_ULTIMO_DIA].reset_index(drop=True)
+    cmg = cmg[cmg[columna_cuarto] >= -4 * _HORAS_ULTIMO_DIA].reset_index(drop=True)
 
     subastas = df_subastas.copy()
     subastas["Hora_mes"] = _correr(subastas["Hora_mes"], horas)
-    subastas = subastas[subastas["Hora_mes"] > -_HORAS_ULTIMO_DIA].reset_index(drop=True)
+    subastas = subastas[subastas["Hora_mes"] >= -_HORAS_ULTIMO_DIA].reset_index(drop=True)
 
     fma = None
     if tablas_fma is not None:
@@ -451,7 +469,7 @@ def leer_prorrata_anterior(ruta_11, cuartos_pedidos, registrar=print,
     propio = pd.to_numeric(tabla[COL_CUARTO], errors="coerce")
     # Ese libro trae tambien los cuartos <= 0 de SU ventana 0 (del mes de
     # antes): solo cuentan los de su propio mes (> 0).
-    cuarto = propio.where(propio > 0) - desfase
+    cuarto = corrido(propio.where(propio > 0), desfase)
     pedidos = set(int(q) for q in cuartos_pedidos)
     elegidas = cuarto.isin(pedidos)
     df = pd.DataFrame({

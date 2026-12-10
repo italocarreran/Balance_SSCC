@@ -17,9 +17,10 @@ Cómo usar:
 Notas:
 - v11 (2026-12): ventana 0 del mes anterior. Desde 2611, SAE_AAMM.csv trae
   también los cuartos del último día del mes anterior (desde las 10:00) con
-  su fecha real y Bloque_15min <= 0. Su prorrata viene aparte en
-  SAE_AAMM_prorrata_mes_anterior.csv (Balance_BESS la saca del parquet de
-  retiros del Definitivo del mes anterior, con el cuarto ya corrido <= 0):
+  su fecha real y Bloque_15min negativo: espejo del mes, que va de 1 en
+  adelante, el mes anterior va de -1 para atrás, sin cero. Su prorrata viene
+  aparte en SAE_AAMM_prorrata_mes_anterior.csv (Balance_BESS la saca del
+  parquet de retiros del Definitivo del mes anterior, con el cuarto corrido):
   se suma a la prorrata del mes (RET_PARQUET) con Clave_Anio_Mes = AAMM, y
   el cruce de siempre reparte esos bloques. Ver CSV_PRORRATA_MES_ANTERIOR.
 - Los bloques de código originales quedan embebidos dentro de este archivo.
@@ -73,9 +74,9 @@ CSV_NUEVO_CALCULO_PRORRATA = ""
 CSV_SAE_PRORRATA = f"SAE_{AAMM}.csv"
 
 # v11: prorrata de los cuartos del mes anterior que trae el SAE (Bloque_15min
-# <= 0). La genera Balance_BESS junto con SAE_{AAMM}.csv. Trae su
+# -1, -2, ...; el 0 no existe). La genera Balance_BESS junto con SAE_{AAMM}.csv. Trae su
 # Clave_Anio_Mes real (el mes anterior); al sumarse queda con AAMM.
-# Si no existe (p. ej. 2610, sin bloques <= 0) se omite.
+# Si no existe (p. ej. 2610, sin bloques negativos) se omite.
 CSV_PRORRATA_MES_ANTERIOR = f"SAE_{AAMM}_prorrata_mes_anterior.csv"
 
 # Pagos varios a prorratear. Puede contener varios Tipo_pago en el mismo archivo.
@@ -832,9 +833,9 @@ def preparar_bloque_retiros(df: pd.DataFrame, aamm: str, dia_cambio=None):
     dia_cambio = int(dia_num)
 
     require_cols(set(df.columns), ["FECHA_HORA"], "PAGOS (calendario septiembre)")
-    # v11: los Bloque_15min <= 0 son del mes anterior (ventana 0): se
+    # v11: los Bloque_15min < 0 son del mes anterior (ventana 0): se
     # conservan tal cual y no entran a las validaciones de septiembre.
-    previos = original.le(0).fillna(False)
+    previos = original.lt(0).fillna(False)
     if previos.any():
         df_prev = df.loc[previos].copy()
         df_prev["Bloque_15min_retiros"] = original.loc[previos].astype("Int32")
@@ -948,8 +949,8 @@ log("Conectado a DuckDB.")
 
 # =============================================================================
 # 2.1) v11: RET = prorrata del mes + prorrata de los cuartos del mes anterior
-#      (ventana 0). Los del mes anterior vienen con Cuarto de Hora <= 0 (el
-#      mismo Bloque_15min del SAE): no se cruzan con los del mes (1..N).
+#      (ventana 0). Los del mes anterior vienen con Cuarto de Hora -1, -2, ...
+#      (el mismo Bloque_15min del SAE): no se cruzan con los del mes (1..N).
 #      Su Clave_Anio_Mes (el mes anterior) se reemplaza por AAMM.
 # =============================================================================
 def _aamm_anterior(aamm: str) -> str:
@@ -982,10 +983,10 @@ if HAY_PRORRATA_ANTERIOR:
         'COUNT(*) FILTER (WHERE TRY_CAST("Cuarto de Hora" AS INTEGER) IS NULL), COUNT(*) '
         "FROM ret_mes_anterior_csv"
     ).fetchone()
-    if q_ant[2] or q_ant[1] is None or q_ant[1] > 0:
+    if q_ant[2] or q_ant[1] is None or q_ant[1] >= 0:
         raise ValueError(
-            f"[{CSV_PRORRATA_MES_ANTERIOR}] Cuarto de Hora debe ser <= 0 (cuartos del mes "
-            f"anterior corridos) y trae de {q_ant[0]} a {q_ant[1]} ({q_ant[2]} inválidos)."
+            f"[{CSV_PRORRATA_MES_ANTERIOR}] Cuarto de Hora debe ser negativo (-1, -2, ...: "
+            f"cuartos del mes anterior) y trae de {q_ant[0]} a {q_ant[1]} ({q_ant[2]} inválidos)."
         )
     q_mes = con.execute(
         f"SELECT MIN(CAST(\"Cuarto de Hora\" AS INTEGER)) FROM read_parquet('{RET_PARQUET}')"
@@ -1163,8 +1164,8 @@ df_prorrata_sum["Cuarto de Hora"] = pd.to_numeric(df_prorrata_sum["Cuarto de Hor
 if AAMM[2:] == "09":
     max_bloque = calendar.monthrange(2000 + int(AAMM[:2]), 9)[1] * 96 - 4
     q_retiros = df_prorrata_sum["Cuarto de Hora"]
-    # v11: los <= 0 son la prorrata del mes anterior (ventana 0).
-    if (q_retiros.isna() | ~(q_retiros.between(1, max_bloque) | q_retiros.le(0))).any():
+    # v11: los negativos son la prorrata del mes anterior (ventana 0).
+    if (q_retiros.isna() | ~(q_retiros.between(1, max_bloque) | q_retiros.lt(0))).any():
         raise ValueError(
             f"RET debe usar Cuarto de Hora mensual consecutivo entre 1 y {max_bloque}. "
             "Se encontraron valores nulos o fuera de rango."
@@ -1186,20 +1187,30 @@ n_before = len(df_pagos_limpio)
 df_pagos_limpio = df_pagos_limpio[df_pagos_limpio["Cuarto de Hora"].notna()].copy()
 log(f"Filas eliminadas por Bloque_15min inválido: {n_before - len(df_pagos_limpio):,}")
 
-# v11: los pagos de la ventana 0 del mes anterior (Bloque_15min <= 0) tienen
+# v11: los pagos de la ventana 0 del mes anterior (Bloque_15min < 0) tienen
 # que cruzar todos con su prorrata; si no, se perderían en el INNER sin aviso.
-previos = df_pagos_limpio["Cuarto de Hora"].le(0).fillna(False)
+# El 0 no existe (el mes va de 1 en adelante y el anterior de -1 para atrás):
+# un 0 no se sabe de qué mes es.
+ceros = df_pagos_limpio["Cuarto de Hora"].eq(0).fillna(False)
+if ceros.any():
+    ejemplos = df_pagos_limpio.loc[ceros, ["FECHA_HORA", "Bloque_15min", "CONFIGURACION", "Tipo"]].head(10)
+    raise ValueError(
+        f"Hay {int(ceros.sum())} pagos con Bloque_15min = 0: no se sabe si son del mes o del "
+        "anterior (el mes anterior va de -1 para atrás). Revise el archivo de origen. Ejemplos:\n"
+        + ejemplos.to_string(index=False)
+    )
+previos = df_pagos_limpio["Cuarto de Hora"].lt(0).fillna(False)
 if previos.any():
     total_prev = float(df_pagos_limpio.loc[previos, "Sobrecosto"].sum())
     sin_prorrata = previos & ~df_pagos_limpio["Cuarto de Hora"].isin(df_prorrata_sum["Cuarto de Hora"])
     if sin_prorrata.any():
         ejemplos = df_pagos_limpio.loc[sin_prorrata, ["FECHA_HORA", "Bloque_15min", "CONFIGURACION"]].head(10)
         raise ValueError(
-            f"Hay {int(sin_prorrata.sum())} pagos del mes anterior (Bloque_15min <= 0) sin prorrata"
+            f"Hay {int(sin_prorrata.sum())} pagos del mes anterior (Bloque_15min < 0) sin prorrata"
             + ("" if HAY_PRORRATA_ANTERIOR else f": falta {CSV_PRORRATA_MES_ANTERIOR or 'CSV_PRORRATA_MES_ANTERIOR'}")
             + ". Se detiene para no perderlos. Ejemplos:\n" + ejemplos.to_string(index=False)
         )
-    log(f"Ventana 0 del mes anterior: {int(previos.sum()):,} pagos con Bloque_15min <= 0 "
+    log(f"Ventana 0 del mes anterior: {int(previos.sum()):,} pagos con Bloque_15min < 0 "
         f"(total {total_prev:,.6f}), todos con prorrata.")
 
 log("Generando df_pagos_prorrata (INNER) por 'Cuarto de Hora'...")

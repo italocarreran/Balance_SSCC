@@ -243,12 +243,15 @@ def construir_prorrata_anterior(df_retiros, desfase):
     """
     La prorrata del parquet para esos cuartos, con el formato del parquet
     (las columnas que usa el prorrateo), Cuarto de Hora corrido
-    (cuarto - desfase) y su Clave_Anio_Mes (la del mes anterior).
+    (-1 para atras, ver ventana_anterior.corrido) y su Clave_Anio_Mes (la
+    del mes anterior).
     """
+
+    from .ventana_anterior import corrido
 
     df = df_retiros.copy()
     df["Cuarto de Hora mes anterior"] = df["Cuarto de Hora"].astype(int)
-    df["Cuarto de Hora"] = df["Cuarto de Hora mes anterior"] - int(desfase)
+    df["Cuarto de Hora"] = corrido(df["Cuarto de Hora mes anterior"], int(desfase))
     df["Tipo"] = df.pop("Tipo_ret") if "Tipo_ret" in df.columns else pd.NA
     df = df[list(COLUMNAS_PRORRATA_ANTERIOR)]
     return df.sort_values(["Cuarto de Hora", "Suministrador", "clave"], kind="stable").reset_index(drop=True)
@@ -291,7 +294,7 @@ def _escribir_prorrata_anterior(rutas, aamm, bloques, registrar):
         ventana_anterior.revisar_calendario(ruta_11, a, m, desfase, registrar, etapa="CSV SAE")
 
     registrar(f"  leyendo {ruta_ret.name} (cuartos de la ventana 0)...")
-    df_ret = ventana_anterior.leer_retiros_anterior(ruta_ret, {b + desfase for b in bloques})
+    df_ret = ventana_anterior.leer_retiros_anterior(ruta_ret, {ventana_anterior.sin_correr(b, desfase) for b in bloques})
     aamm_a = f"{a % 100:02d}{m:02d}"
     claves = set(df_ret["Clave_Anio_Mes"].astype(str).str.strip())
     if claves - {aamm_a}:

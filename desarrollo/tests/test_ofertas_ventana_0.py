@@ -318,7 +318,10 @@ class CalculoConElMesAnterior(Caso):
             self.assertEqual(len(antes), 60, hoja)
             self.assertEqual(set(pd.to_numeric(antes["Dia"])), {31}, hoja)
             self.assertEqual(set(pd.to_numeric(antes["Mes"])), {10}, hoja)
-            self.assertEqual(sorted(bloque[bloque <= 0])[0], -59, hoja)
+            # Espejo del mes: de -1 para atras, sin cero.
+            self.assertEqual(sorted(bloque[bloque <= 0])[0], -60, hoja)
+            self.assertEqual(sorted(bloque[bloque <= 0])[-1], -1, hoja)
+            self.assertFalse((bloque == 0).any(), hoja)
             # Van al principio, antes del 1 de noviembre.
             self.assertEqual(list(bloque.index[bloque <= 0]), list(range(60)), hoja)
             # Con su CMg de octubre (Q = 50 + hora en la prueba).
@@ -392,8 +395,8 @@ class CalculoConElMesAnterior(Caso):
         # El SAE lleva todo: el 31-10 desde las 10:00 con su fecha real.
         self.assertGreater(len(antes), 0)
         self.assertTrue(antes["Fecha_Hora"].str.startswith("31-10-2026").all())
-        self.assertEqual(antes["Bloque_15min"].min(), -59)
-        self.assertEqual(antes["Bloque_15min"].max(), 0)
+        self.assertEqual(antes["Bloque_15min"].min(), -60)
+        self.assertEqual(antes["Bloque_15min"].max(), -1)
         df = pd.read_csv(principal.with_name(nombre_csv_prorrata_anterior("2611")),
                          encoding="utf-8-sig")
         self.assertEqual(set(df["Clave_Anio_Mes"]), {2610})
@@ -451,7 +454,7 @@ class MismoNumeroDeDia(unittest.TestCase):
         cuartos_agosto = list(range(2881, 2977))
         prorrata = pd.DataFrame({
             # Los cuartos <= 0 son los del 31 de julio (ventana 0 de agosto).
-            "Cuarto de Hora": list(range(-59, 1)) + cuartos_agosto,
+            "Cuarto de Hora": list(range(-60, 0)) + cuartos_agosto,
             "Suministrador": ["JULIO"] * 60 + ["AGOSTO"] * 96,
             "Prorrata": [1.0] * 156,
             "Monto a pagar [$]": [0.0] * 156,
@@ -480,7 +483,7 @@ class MismoNumeroDeDia(unittest.TestCase):
         self.assertEqual(set(por_hora["Oferta completa"]), {1})
 
     def test_la_prorrata_es_solo_la_de_agosto(self):
-        df = ventana_anterior.leer_prorrata_anterior(self.ruta, range(-59, 1), silencio)
+        df = ventana_anterior.leer_prorrata_anterior(self.ruta, range(-60, 0), silencio)
         self.assertEqual(len(df), 60)
         self.assertEqual(set(df["Suministrador"]), {"AGOSTO"})
 
@@ -490,7 +493,7 @@ class CsvDeEnero(unittest.TestCase):
     def test_las_filas_de_diciembre_van_con_el_anio_anterior(self):
         from Script.nucleo.csv_sae import construir_csv_sae
 
-        fila = {"Mes": 12, "Dia": 31, "Hora": 10, "Minuto": 0, "Bloque horario": -59,
+        fila = {"Mes": 12, "Dia": 31, "Hora": 10, "Minuto": 0, "Bloque horario": -60,
                 "Configuracion": CENTRAL, "Monto a compensar": 100.0}
         df = pd.DataFrame([fila, dict(fila, Mes=1, Dia=1, Hora=1, **{"Bloque horario": 1})])
         texto, _, _ = construir_csv_sae(df, df.iloc[:0], "2701")
@@ -509,7 +512,7 @@ class ProrrataMesAnterior(unittest.TestCase):
         ruta = escribir_retiros(Path(tmp.name) / "r.parquet", cuartos=[2917, 2976])
         df_ret = ventana_anterior.leer_retiros_anterior(ruta, [2917, 2976])
         df = construir_prorrata_anterior(df_ret, 2976)
-        self.assertEqual(sorted(set(df["Cuarto de Hora"])), [-59, 0])
+        self.assertEqual(sorted(set(df["Cuarto de Hora"])), [-60, -1])
         self.assertEqual(sorted(set(df["Cuarto de Hora mes anterior"])), [2917, 2976])
         # Su mes real: el prorrateo le pone el del mes al sumarla.
         self.assertEqual(set(df["Clave_Anio_Mes"]), {2610})

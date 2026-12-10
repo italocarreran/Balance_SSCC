@@ -7626,3 +7626,24 @@ Prorrateo sintético 2611: sin bloques <= 0, igual que la v10; con ellos y el
 CSV, +60.000 exactos en PAGO_EMPRESAS_BESS y 9_Pagos_Retiros, todo 2611; sin
 el CSV, se detiene. Septiembre 2027 (día corto 5) con el 31-08: los <= 0
 intactos y los de septiembre homologados. Suite completa OK.
+
+## 2026-12-10 (6) — Mes anterior: de -1 para atrás, sin cero (espejo de los del mes)
+
+- Pedido del usuario: "que quede como espejo de los sae, si los sae hoy van
+  de 1 en adelante, debe ir de -1 para atrás [...] si toma el cero es
+  difícil saber si ese bloque cero es de nov o oct".
+- `ventana_anterior.corrido(valor, desfase) = valor - (desfase + 1)` (y
+  `sin_correr`, lo contrario) es el único lugar del corrimiento: Cuarto de
+  Hora / Bloque horario, Hora Mes, CMg, Subastas, FD, prorrata del 11_
+  anterior y la del parquet. El 31-10 desde las 10:00 queda en los cuartos
+  -60..-1 y las horas -10..-1 (antes -59..0 y -9..0). Los filtros del último
+  día pasan a `>=` para no perder la primera hora del día de 25 horas.
+- Prorrateo v11: la prorrata del mes anterior tiene que venir con cuartos
+  negativos (sin 0) y un pago con Bloque_15min = 0 detiene la corrida (no se
+  sabe de qué mes es).
+
+**Verificación:** `test_ofertas_ventana_0.py` (E Costos y RE545 con el 31-10
+en -60..-1, sin 0, con su CMg, Adj SSCC y FD de octubre; el SAE y la
+prorrata aparte con los mismos cuartos). Prorrateo sintético: -60..-1 con
++60.000 exactos; un bloque 0 se rechaza; septiembre con el 31-08 en -60..-1.
+Suite completa OK.
