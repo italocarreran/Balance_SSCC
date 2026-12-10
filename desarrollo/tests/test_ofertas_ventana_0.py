@@ -350,7 +350,7 @@ class CalculoConElMesAnterior(Caso):
         with self.assertRaises(nucleo.ErrorEntrada) as error:
             nucleo.generar_csv_sae(self.base, "2611", registrar=silencio)
         self.assertIn("retiros_y_prorrata_por_medidor_2610.parquet", str(error.exception))
-        # Sin el, tampoco queda un SAE_AAMM.csv sin esos pagos.
+        # Sin el, tampoco queda un SAE_AAMM.csv que parezca listo.
         self.assertFalse((self.base / nucleo.nombre_csv_sae("2611")).exists())
 
     def test_si_cambia_el_parquet_el_csv_sae_queda_viejo(self):
@@ -380,44 +380,29 @@ class CalculoConElMesAnterior(Caso):
         # El 31-10 (2881..2976) y 4 horas de margen del 30.
         self.assertEqual((cuartos.min(), cuartos.max()), (2976 - 111, 2976))
 
-    def test_el_csv_sae_deja_el_31_aparte_y_prorrateado(self):
-        from Script.nucleo.csv_sae import nombre_csv_mes_anterior, nombre_csv_retiros_anterior
+    def test_el_csv_sae_lleva_el_31_y_aparte_su_prorrata(self):
+        from Script.nucleo.csv_sae import nombre_csv_prorrata_anterior
 
         self.traer()
         self.traer_retiros()
         self._pagos({"ecostos", "re545"})
         principal = nucleo.generar_csv_sae(self.base, "2611", registrar=silencio)
-        aparte = principal.with_name(nombre_csv_mes_anterior("2611"))
         sae = pd.read_csv(principal, encoding="utf-8-sig")
-        self.assertTrue((sae["Bloque_15min"] >= 1).all())
-        df = pd.read_csv(aparte, encoding="utf-8-sig")
-        self.assertEqual(set(df["Clave_Anio_Mes"]), {2611})
-        self.assertTrue((df["Bloque_15min"] <= 0).all())
-        self.assertEqual(set(df["Suministrador"]), {"OCTUBRE A", "OCTUBRE B"})
-        self.assertTrue(df["Fecha_Hora"].str.startswith("31-10-2026").all())
-        # El 31 completo desde las 10:00: bloques 2917..2976 de octubre.
-        self.assertEqual(df["Bloque_15min_mes_anterior"].min(), 2917)
-        self.assertEqual(df["Bloque_15min_mes_anterior"].max(), 2976)
-        # Por suministrador, segun Medida_kWh: A 10, B 30 -> 25 % / 75 %.
-        por_emp = df.groupby("Suministrador")["Pago"].sum()
-        self.assertAlmostEqual(por_emp["OCTUBRE B"], 3 * por_emp["OCTUBRE A"], places=3)
-        total = 0.0
-        for hoja in (nucleo.HOJA_CALCULO_ECOSTOS, nucleo.HOJA_CALCULO_RE545):
-            h = self._hoja(hoja)
-            antes = pd.to_numeric(h["Bloque horario"]) <= 0
-            total += pd.to_numeric(h.loc[antes, "Monto a compensar"], errors="coerce").fillna(0).sum()
-        self.assertGreater(abs(total), 0)
-        self.assertAlmostEqual(df["Pago"].sum(), total, places=2)
-        # Por medidor, segun la columna Prorrata: A1 25 %, B1 50 %, B2 25 %.
-        ret = pd.read_csv(principal.with_name(nombre_csv_retiros_anterior("2611")),
-                          encoding="utf-8-sig")
-        self.assertEqual(set(ret["Clave_Anio_Mes"]), {2611})
-        self.assertEqual(sorted(ret["clave"]), ["A1", "B1", "B2"])
-        pago = ret.set_index("clave")["pago"]
-        self.assertAlmostEqual(pago["B1"], 2 * pago["A1"], places=3)
-        self.assertAlmostEqual(pago["B2"], pago["A1"], places=3)
-        self.assertAlmostEqual(ret["pago"].sum(), total, places=2)
-        self.assertEqual(set(ret["Tipo_pago"]), {"BESS"})
+        antes = sae[sae["Bloque_15min"] <= 0]
+        # El SAE lleva todo: el 31-10 desde las 10:00 con su fecha real.
+        self.assertGreater(len(antes), 0)
+        self.assertTrue(antes["Fecha_Hora"].str.startswith("31-10-2026").all())
+        self.assertEqual(antes["Bloque_15min"].min(), -59)
+        self.assertEqual(antes["Bloque_15min"].max(), 0)
+        df = pd.read_csv(principal.with_name(nombre_csv_prorrata_anterior("2611")),
+                         encoding="utf-8-sig")
+        self.assertEqual(set(df["Clave_Anio_Mes"]), {2610})
+        # Los mismos cuartos que el SAE, y ninguno del mes (no se confunden).
+        self.assertTrue(set(antes["Bloque_15min"]) <= set(df["Cuarto de Hora"]))
+        self.assertTrue((df["Cuarto de Hora"] <= 0).all())
+        self.assertEqual(df["Cuarto de Hora mes anterior"].min(), 2917)
+        self.assertEqual(df["Cuarto de Hora mes anterior"].max(), 2976)
+        self.assertEqual(sorted(set(df["clave"])), ["A1", "B1", "B2"])
 
     def test_la_energia_del_31_concilia_y_no_se_pierde(self):
         self.traer()
@@ -508,45 +493,28 @@ class CsvDeEnero(unittest.TestCase):
         fila = {"Mes": 12, "Dia": 31, "Hora": 10, "Minuto": 0, "Bloque horario": -59,
                 "Configuracion": CENTRAL, "Monto a compensar": 100.0}
         df = pd.DataFrame([fila, dict(fila, Mes=1, Dia=1, Hora=1, **{"Bloque horario": 1})])
-        antes = {}
-        texto, _, _ = construir_csv_sae(df, df.iloc[:0], "2701", antes=antes)
-        # El principal solo con enero; diciembre queda aparte, con su año.
-        self.assertNotIn("31-12-2026", texto)
+        texto, _, _ = construir_csv_sae(df, df.iloc[:0], "2701")
+        self.assertIn("31-12-2026 09:00", texto)
         self.assertIn("01-01-2027 00:00", texto)
-        self.assertEqual(antes, {(-59, CENTRAL): ["31-12-2026 09:00", 100.0]})
 
 
-class CsvVentanaMesAnterior(unittest.TestCase):
-    """Pedido 2026-12-10: lo del mes anterior va aparte, ya prorrateado."""
+class ProrrataMesAnterior(unittest.TestCase):
+    """Pedido 2026-12-10: la prorrata de esos cuartos va aparte, corrida."""
 
-    def test_reparte_por_peso_con_la_clave_del_mes(self):
-        from Script.nucleo.csv_sae import construir_csv_mes_anterior
+    def test_corre_el_cuarto_y_pone_la_clave_del_mes(self):
+        from Script.nucleo.csv_sae import construir_prorrata_anterior
 
-        antes = {(-59, "SAE-A"): ["31-10-2026 09:00", 100.0],
-                 (-58, "SAE-A"): ["31-10-2026 09:15", 0.0]}
-        prorrata = pd.DataFrame({
-            "Cuarto de Hora": [-59, -59],
-            "Suministrador": ["EMPRESA, S.A.", "OTRA"],
-            "Prorrata": [1.0, 3.0],          # sin normalizar: se reparte por peso
-        })
-        texto, totales, sin = construir_csv_mes_anterior(antes, prorrata, "2611", 2976)
-        lineas = texto.split("\r\n")[:-1]
-        self.assertEqual(lineas[0].split(",")[0], "Clave_Anio_Mes")
-        self.assertEqual(lineas[1:], [
-            '2611,31-10-2026 09:00,-59,2917,SAE-A,"EMPRESA, S.A.",1.0,25.000000,BESS',
-            "2611,31-10-2026 09:00,-59,2917,SAE-A,OTRA,3.0,75.000000,BESS",
-        ])
-        self.assertAlmostEqual(totales["SAE-A"], 100.0)
-        self.assertEqual(sin, {})
-
-    def test_sin_prorrata_lo_informa(self):
-        from Script.nucleo.csv_sae import construir_csv_mes_anterior
-
-        antes = {(-1, "SAE-A"): ["31-10-2026 23:30", 10.0]}
-        texto, _, sin = construir_csv_mes_anterior(antes, pd.DataFrame(
-            columns=["Cuarto de Hora", "Suministrador", "Prorrata"]), "2611", 2976)
-        self.assertIsNone(texto)
-        self.assertEqual(sin, {(-1, "SAE-A"): 10.0})
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ruta = escribir_retiros(Path(tmp.name) / "r.parquet", cuartos=[2917, 2976])
+        df_ret = ventana_anterior.leer_retiros_anterior(ruta, [2917, 2976])
+        df = construir_prorrata_anterior(df_ret, 2976)
+        self.assertEqual(sorted(set(df["Cuarto de Hora"])), [-59, 0])
+        self.assertEqual(sorted(set(df["Cuarto de Hora mes anterior"])), [2917, 2976])
+        # Su mes real: el prorrateo le pone el del mes al sumarla.
+        self.assertEqual(set(df["Clave_Anio_Mes"]), {2610})
+        self.assertEqual(set(df["Tipo"]), {"L"})
+        self.assertEqual(len(df), 6)
 
 
 class AlertaDeCalendario(unittest.TestCase):

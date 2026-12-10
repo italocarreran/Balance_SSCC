@@ -15,9 +15,13 @@ Cómo usar:
 3) Ejecuta este archivo. No requiere tener los scripts 00/01/02/03 por separado.
 
 Notas:
-- v11 (2026-12): suma el SAE de la ventana del mes anterior
-  (SAE_AAMM_ventana_mes_anterior.csv), que viene ya prorrateado desde
-  Balance_BESS con Clave_Anio_Mes = AAMM. Ver CSV_SAE_MES_ANTERIOR.
+- v11 (2026-12): ventana 0 del mes anterior. Desde 2611, SAE_AAMM.csv trae
+  también los cuartos del último día del mes anterior (desde las 10:00) con
+  su fecha real y Bloque_15min <= 0. Su prorrata viene aparte en
+  SAE_AAMM_prorrata_mes_anterior.csv (Balance_BESS la saca del parquet de
+  retiros del Definitivo del mes anterior, con el cuarto ya corrido <= 0):
+  se suma a la prorrata del mes (RET_PARQUET) con Clave_Anio_Mes = AAMM, y
+  el cruce de siempre reparte esos bloques. Ver CSV_PRORRATA_MES_ANTERIOR.
 - Los bloques de código originales quedan embebidos dentro de este archivo.
 - Los parámetros se pasan a cada bloque mediante variables de entorno temporales,
   igual que hacía el orquestador 05.
@@ -68,21 +72,11 @@ CSV_NUEVO_CALCULO_PRORRATA = ""
 #CSV_SAE_PRORRATA=""
 CSV_SAE_PRORRATA = f"SAE_{AAMM}.csv"
 
-# v11 (2026-12): pagos SAE de la ventana 0 que son del MES ANTERIOR (desde
-# 2611: el último día del mes anterior desde las 10:00). Los genera
-# Balance_BESS junto con SAE_{AAMM}.csv y vienen YA PRORRATEADOS por
-# suministrador con la prorrata del mes anterior, con Clave_Anio_Mes = AAMM
-# (mes de facturación). No se vuelven a prorratear: se suman tal cual a
-# los pagos prorrateados (PAGO_EMPRESAS_BESS) y a 9_Pagos_Retiros.
-# Son dos archivos:
-#   - ..._ventana_mes_anterior.csv: por cuarto, configuración y suministrador
-#     (va a pagos_prorrateados -> PAGO_EMPRESAS_BESS);
-#   - ..._ventana_mes_anterior_retiros.csv: por medidor, como PAGO_RETIRO
-#     (va a pago_retiro / 9_Pagos_Retiros).
-# Los dos salen del parquet de retiros del Definitivo del mes anterior.
-# Si no existen (p. ej. 2610) se omiten. Dejar en "" para omitirlos.
-CSV_SAE_MES_ANTERIOR = f"SAE_{AAMM}_ventana_mes_anterior.csv"
-CSV_SAE_MES_ANTERIOR_RETIROS = f"SAE_{AAMM}_ventana_mes_anterior_retiros.csv"
+# v11: prorrata de los cuartos del mes anterior que trae el SAE (Bloque_15min
+# <= 0). La genera Balance_BESS junto con SAE_{AAMM}.csv. Trae su
+# Clave_Anio_Mes real (el mes anterior); al sumarse queda con AAMM.
+# Si no existe (p. ej. 2610, sin bloques <= 0) se omite.
+CSV_PRORRATA_MES_ANTERIOR = f"SAE_{AAMM}_prorrata_mes_anterior.csv"
 
 # Pagos varios a prorratear. Puede contener varios Tipo_pago en el mismo archivo.
 # Ejemplo: si AAMM = "2605", lee "pagos_varios_2605.csv".
@@ -611,17 +605,6 @@ else:
     df_cfrec = read_and_prepare_csv(CSV_PAGOS_CFREC)
     df_nuevo_calculo = read_nuevo_calculo_prorrata_csv(CSV_NUEVO_CALCULO_PRORRATA)
     df_sae = read_nuevo_calculo_prorrata_csv(CSV_SAE_PRORRATA)
-    # v11: los bloques <= 0 son del mes anterior y van en el CSV aparte
-    # (ya prorrateados). Si vinieran aquí, el cruce por Cuarto de Hora con
-    # la prorrata del mes los perdería sin aviso.
-    if len(df_sae.index) and (df_sae["Bloque_15min"].fillna(1) <= 0).any():
-        n_malos = int((df_sae["Bloque_15min"].fillna(1) <= 0).sum())
-        raise ValueError(
-            f"[{CSV_SAE_PRORRATA}] trae {n_malos:,} fila(s) con Bloque_15min <= 0 "
-            "(cuartos del mes anterior). Esas filas deben venir en "
-            "SAE_AAMM_ventana_mes_anterior.csv: vuelva a generar el SAE con "
-            "Balance_BESS actualizado."
-        )
     df_pagos_varios = read_nuevo_calculo_prorrata_csv(CSV_PAGOS_VARIOS_PRORRATA)
 
     df_co = pd.read_csv(CSV_CO, sep=",", encoding="UTF-8", low_memory=False)
@@ -778,8 +761,7 @@ COORD_SHEET    = env("COORD_SHEET", "data")
 COORD_USECOLS  = env("COORD_USECOLS", "A:D")
 
 OUT_FILE       = env("OUT_FILE", "pago_retiro.parquet")
-CSV_SAE_MES_ANTERIOR = env("CSV_SAE_MES_ANTERIOR", "")
-CSV_SAE_MES_ANTERIOR_RETIROS = env("CSV_SAE_MES_ANTERIOR_RETIROS", "")
+CSV_PRORRATA_MES_ANTERIOR = env("CSV_PRORRATA_MES_ANTERIOR", "")
 OUT_PAGO_RETIROS_CSV = env("OUT_PAGO_RETIROS_CSV", "02 Salida/9_Pagos_Retiros_0000.csv")
 
 # =============================================================================
@@ -850,6 +832,14 @@ def preparar_bloque_retiros(df: pd.DataFrame, aamm: str, dia_cambio=None):
     dia_cambio = int(dia_num)
 
     require_cols(set(df.columns), ["FECHA_HORA"], "PAGOS (calendario septiembre)")
+    # v11: los Bloque_15min <= 0 son del mes anterior (ventana 0): se
+    # conservan tal cual y no entran a las validaciones de septiembre.
+    previos = original.le(0).fillna(False)
+    if previos.any():
+        df_prev = df.loc[previos].copy()
+        df_prev["Bloque_15min_retiros"] = original.loc[previos].astype("Int32")
+        df_sep = preparar_bloque_retiros(df.loc[~previos], aamm, dia_cambio)
+        return pd.concat([df_prev, df_sep]).loc[df.index]
     fechas = parsear_fechas_pagos(df["FECHA_HORA"])
     if fechas.isna().any():
         raise ValueError("PAGOS contiene FECHA_HORA vacía o inválida; no se puede homologar el bloque.")
@@ -957,10 +947,86 @@ con.execute("PRAGMA enable_progress_bar=false;")
 log("Conectado a DuckDB.")
 
 # =============================================================================
+# 2.1) v11: RET = prorrata del mes + prorrata de los cuartos del mes anterior
+#      (ventana 0). Los del mes anterior vienen con Cuarto de Hora <= 0 (el
+#      mismo Bloque_15min del SAE): no se cruzan con los del mes (1..N).
+#      Su Clave_Anio_Mes (el mes anterior) se reemplaza por AAMM.
+# =============================================================================
+def _aamm_anterior(aamm: str) -> str:
+    a, m = 2000 + int(aamm[:2]), int(aamm[2:])
+    a, m = (a - 1, 12) if m == 1 else (a, m - 1)
+    return f"{a % 100:02d}{m:02d}"
+
+HAY_PRORRATA_ANTERIOR = (
+    str(CSV_PRORRATA_MES_ANTERIOR).strip() != "" and Path(CSV_PRORRATA_MES_ANTERIOR).exists()
+)
+if HAY_PRORRATA_ANTERIOR:
+    ruta_csv_ant = str(CSV_PRORRATA_MES_ANTERIOR).replace("'", "''")
+    con.execute(f"""
+    CREATE OR REPLACE TEMP VIEW ret_mes_anterior_csv AS
+    SELECT * FROM read_csv_auto('{ruta_csv_ant}', header=true, all_varchar=true)
+    """)
+    cols_ant = set(con.execute("DESCRIBE SELECT * FROM ret_mes_anterior_csv").fetchdf()["column_name"])
+    require_cols(cols_ant, ["Clave_Anio_Mes", "Suministrador", "Cuarto de Hora", "Medida_kWh", "Prorrata"],
+                 CSV_PRORRATA_MES_ANTERIOR)
+    claves_ant = set(
+        con.execute("SELECT DISTINCT trim(Clave_Anio_Mes) FROM ret_mes_anterior_csv").fetchdf().iloc[:, 0]
+    )
+    if claves_ant != {_aamm_anterior(AAMM)}:
+        raise ValueError(
+            f"[{CSV_PRORRATA_MES_ANTERIOR}] Clave_Anio_Mes debe ser {_aamm_anterior(AAMM)} "
+            f"(el mes anterior) y trae {sorted(claves_ant)}."
+        )
+    q_ant = con.execute(
+        'SELECT MIN(TRY_CAST("Cuarto de Hora" AS INTEGER)), MAX(TRY_CAST("Cuarto de Hora" AS INTEGER)), '
+        'COUNT(*) FILTER (WHERE TRY_CAST("Cuarto de Hora" AS INTEGER) IS NULL), COUNT(*) '
+        "FROM ret_mes_anterior_csv"
+    ).fetchone()
+    if q_ant[2] or q_ant[1] is None or q_ant[1] > 0:
+        raise ValueError(
+            f"[{CSV_PRORRATA_MES_ANTERIOR}] Cuarto de Hora debe ser <= 0 (cuartos del mes "
+            f"anterior corridos) y trae de {q_ant[0]} a {q_ant[1]} ({q_ant[2]} inválidos)."
+        )
+    q_mes = con.execute(
+        f"SELECT MIN(CAST(\"Cuarto de Hora\" AS INTEGER)) FROM read_parquet('{RET_PARQUET}')"
+    ).fetchone()[0]
+    if q_mes is not None and q_mes <= 0:
+        raise ValueError(
+            f"{RET_PARQUET} ya trae Cuarto de Hora <= 0: se confundiría con los del mes anterior."
+        )
+
+    # Tipos del parquet del mes: el CSV se lee como texto y se convierte a ellos.
+    ret_schema = con.execute(f"DESCRIBE SELECT * FROM read_parquet('{RET_PARQUET}')").fetchdf()
+    tipos = dict(zip(ret_schema["column_name"], ret_schema["column_type"]))
+    partes = []
+    for col, tipo in tipos.items():
+        q = '"' + col.replace('"', '""') + '"'
+        if col == "Clave_Anio_Mes":
+            partes.append(f"CAST('{AAMM}' AS {tipo}) AS {q}")
+        elif col in cols_ant:
+            partes.append(f"TRY_CAST(NULLIF(trim({q}), '') AS {tipo}) AS {q}")
+        else:
+            partes.append(f"CAST(NULL AS {tipo}) AS {q}")
+    con.execute(f"""
+    CREATE OR REPLACE TEMP VIEW ret_all AS
+    SELECT * FROM read_parquet('{RET_PARQUET}')
+    UNION ALL
+    SELECT {", ".join(partes)} FROM ret_mes_anterior_csv
+    """)
+    log(
+        f"RET + prorrata mes anterior: {q_ant[3]:,} filas de {CSV_PRORRATA_MES_ANTERIOR} "
+        f"(Cuarto de Hora {q_ant[0]} a {q_ant[1]}, Clave_Anio_Mes -> {AAMM})."
+    )
+else:
+    con.execute(f"CREATE OR REPLACE TEMP VIEW ret_all AS SELECT * FROM read_parquet('{RET_PARQUET}')")
+    if str(CSV_PRORRATA_MES_ANTERIOR).strip():
+        log(f"Prorrata mes anterior: no existe {CSV_PRORRATA_MES_ANTERIOR}; se omite.")
+
+# =============================================================================
 # 3) VALIDACIÓN DE ESQUEMAS (RET y PAGOS)
 # =============================================================================
 log("Leyendo esquema de RET...")
-ret_desc = con.execute(f"DESCRIBE SELECT * FROM read_parquet('{RET_PARQUET}')").fetchdf()
+ret_desc = con.execute("DESCRIBE SELECT * FROM ret_all").fetchdf()
 ret_cols = set(ret_desc["column_name"].tolist())
 
 log("Leyendo esquema de PAGOS...")
@@ -1055,7 +1121,7 @@ WITH ret_cto_hora AS (
   SELECT
     CAST("Cuarto de Hora" AS INTEGER) AS cuarto_hora,
     SUM(CAST(Medida_kWh AS DOUBLE))   AS tot_medida_kwh
-  FROM read_parquet('{RET_PARQUET}')
+  FROM ret_all
   GROUP BY 1
 ),
 ret_sum_cto_hora AS (
@@ -1063,7 +1129,7 @@ ret_sum_cto_hora AS (
     CAST("Cuarto de Hora" AS INTEGER) AS cuarto_hora,
     Suministrador,
     SUM(CAST(Medida_kWh AS DOUBLE))   AS medida_kwh
-  FROM read_parquet('{RET_PARQUET}')
+  FROM ret_all
   GROUP BY 1, 2
 )
 SELECT
@@ -1097,7 +1163,8 @@ df_prorrata_sum["Cuarto de Hora"] = pd.to_numeric(df_prorrata_sum["Cuarto de Hor
 if AAMM[2:] == "09":
     max_bloque = calendar.monthrange(2000 + int(AAMM[:2]), 9)[1] * 96 - 4
     q_retiros = df_prorrata_sum["Cuarto de Hora"]
-    if (q_retiros.isna() | ~q_retiros.between(1, max_bloque)).any():
+    # v11: los <= 0 son la prorrata del mes anterior (ventana 0).
+    if (q_retiros.isna() | ~(q_retiros.between(1, max_bloque) | q_retiros.le(0))).any():
         raise ValueError(
             f"RET debe usar Cuarto de Hora mensual consecutivo entre 1 y {max_bloque}. "
             "Se encontraron valores nulos o fuera de rango."
@@ -1118,6 +1185,22 @@ if AAMM[2:] == "09":
 n_before = len(df_pagos_limpio)
 df_pagos_limpio = df_pagos_limpio[df_pagos_limpio["Cuarto de Hora"].notna()].copy()
 log(f"Filas eliminadas por Bloque_15min inválido: {n_before - len(df_pagos_limpio):,}")
+
+# v11: los pagos de la ventana 0 del mes anterior (Bloque_15min <= 0) tienen
+# que cruzar todos con su prorrata; si no, se perderían en el INNER sin aviso.
+previos = df_pagos_limpio["Cuarto de Hora"].le(0).fillna(False)
+if previos.any():
+    total_prev = float(df_pagos_limpio.loc[previos, "Sobrecosto"].sum())
+    sin_prorrata = previos & ~df_pagos_limpio["Cuarto de Hora"].isin(df_prorrata_sum["Cuarto de Hora"])
+    if sin_prorrata.any():
+        ejemplos = df_pagos_limpio.loc[sin_prorrata, ["FECHA_HORA", "Bloque_15min", "CONFIGURACION"]].head(10)
+        raise ValueError(
+            f"Hay {int(sin_prorrata.sum())} pagos del mes anterior (Bloque_15min <= 0) sin prorrata"
+            + ("" if HAY_PRORRATA_ANTERIOR else f": falta {CSV_PRORRATA_MES_ANTERIOR or 'CSV_PRORRATA_MES_ANTERIOR'}")
+            + ". Se detiene para no perderlos. Ejemplos:\n" + ejemplos.to_string(index=False)
+        )
+    log(f"Ventana 0 del mes anterior: {int(previos.sum()):,} pagos con Bloque_15min <= 0 "
+        f"(total {total_prev:,.6f}), todos con prorrata.")
 
 log("Generando df_pagos_prorrata (INNER) por 'Cuarto de Hora'...")
 df_pagos_prorrata = pd.merge(
@@ -1162,7 +1245,7 @@ WITH pago_agg AS (
   GROUP BY 1,2
 )
 SELECT COUNT(*) AS n_registros
-FROM read_parquet('{RET_PARQUET}') r
+FROM ret_all r
 JOIN pago_agg n
   ON CAST(r."Cuarto de Hora" AS INTEGER) = n.qh
 """
@@ -1187,7 +1270,7 @@ SELECT
   n.Tipo_pago,
   {tipo_ret_expr} AS Tipo_ret,
   SUM(CAST(r.Prorrata AS DOUBLE) * n.Sobrecosto_agg) AS pago
-FROM read_parquet('{RET_PARQUET}') r
+FROM ret_all r
 JOIN pago_agg n
   ON CAST(r."Cuarto de Hora" AS INTEGER) = n.qh
 GROUP BY
@@ -1264,120 +1347,6 @@ log(f"✅ df_pagos_medidor_plaba | shape={df_pagos_medidor_plaba.shape} | pago_t
 check_pago_preserved(df_agrupado, df_pagos_medidor_plaba, name="MERGE_COORD", col="pago")
 
 # =============================================================================
-# 9.1) v11: SAE DE LA VENTANA DEL MES ANTERIOR (YA PRORRATEADO)
-#      - No pasa por la prorrata de retiros del mes: viene repartido por
-#        Suministrador desde Balance_BESS.
-#      - A PAGO_RETIRO / 9_Pagos_Retiros: las filas por medidor del archivo
-#        ..._retiros.csv (Clave_Anio_Mes = AAMM), con empresa/RUT de
-#        coordinados.
-#      - A pagos_prorrateados: una fila por cuarto, configuración y
-#        suministrador (alimenta PAGO_EMPRESAS_BESS en el paso 02/03).
-# =============================================================================
-df_sae_ant = None
-if str(CSV_SAE_MES_ANTERIOR).strip() == "":
-    log("SAE mes anterior: omitido (sin archivo configurado).")
-elif not Path(CSV_SAE_MES_ANTERIOR).exists():
-    log(f"SAE mes anterior: no existe {CSV_SAE_MES_ANTERIOR}; se omite.")
-else:
-    df_sae_ant = pd.read_csv(CSV_SAE_MES_ANTERIOR, sep=",", encoding="utf-8-sig", low_memory=False)
-    df_sae_ant.columns = [str(c).strip() for c in df_sae_ant.columns]
-    require_cols(
-        set(df_sae_ant.columns),
-        ["Clave_Anio_Mes", "Fecha_Hora", "Bloque_15min", "CONFIGURACION",
-         "Suministrador", "Pago", "Tipo_pago"],
-        CSV_SAE_MES_ANTERIOR,
-    )
-    claves = set(df_sae_ant["Clave_Anio_Mes"].astype(str).str.strip())
-    if claves != {str(AAMM)}:
-        raise ValueError(
-            f"[{CSV_SAE_MES_ANTERIOR}] Clave_Anio_Mes debe ser {AAMM} (mes de "
-            f"facturación) y trae {sorted(claves)}."
-        )
-    df_sae_ant["Pago"] = pd.to_numeric(df_sae_ant["Pago"], errors="coerce")
-    if df_sae_ant["Pago"].isna().any():
-        raise ValueError(f"[{CSV_SAE_MES_ANTERIOR}] hay Pago vacío o no numérico.")
-    df_sae_ant["Suministrador"] = df_sae_ant["Suministrador"].astype("string").str.strip()
-    df_sae_ant["CONFIGURACION"] = df_sae_ant["CONFIGURACION"].astype("string").str.strip()
-    df_sae_ant["Tipo_pago"] = df_sae_ant["Tipo_pago"].astype("string").str.strip()
-    df_sae_ant = df_sae_ant[df_sae_ant["Pago"] != 0].copy()
-    total_ant = float(df_sae_ant["Pago"].sum())
-    log(f"SAE mes anterior: {len(df_sae_ant):,} filas | pago_total={total_ant:,.6f} | {CSV_SAE_MES_ANTERIOR}")
-
-    faltan_sum = sorted(set(df_sae_ant["Suministrador"]) - set(df_coord["Suministrador"]))
-    if faltan_sum:
-        raise ValueError(
-            f"[{CSV_SAE_MES_ANTERIOR}] Suministradores sin match en {COORD_XLSX}: {faltan_sum}"
-        )
-
-    # --- a PAGO_RETIRO / 9_Pagos_Retiros: por medidor
-    if str(CSV_SAE_MES_ANTERIOR_RETIROS).strip() == "" or not Path(CSV_SAE_MES_ANTERIOR_RETIROS).exists():
-        raise FileNotFoundError(
-            f"Está {CSV_SAE_MES_ANTERIOR} pero no {CSV_SAE_MES_ANTERIOR_RETIROS} "
-            "(el mismo pago por medidor). Genere los dos con Balance_BESS."
-        )
-    ret_ant = pd.read_csv(CSV_SAE_MES_ANTERIOR_RETIROS, sep=",", encoding="utf-8-sig", low_memory=False)
-    ret_ant.columns = [str(c).strip() for c in ret_ant.columns]
-    require_cols(
-        set(ret_ant.columns),
-        ["Clave_Anio_Mes", "nombre_barra", "tension", "nombre_barra_cmg", "Suministrador",
-         "Retiro", "clave", "Tipo_pago", "Tipo_ret", "pago"],
-        CSV_SAE_MES_ANTERIOR_RETIROS,
-    )
-    claves_ret = set(ret_ant["Clave_Anio_Mes"].astype(str).str.strip())
-    if claves_ret != {str(AAMM)}:
-        raise ValueError(
-            f"[{CSV_SAE_MES_ANTERIOR_RETIROS}] Clave_Anio_Mes debe ser {AAMM} y trae {sorted(claves_ret)}."
-        )
-    ret_ant["pago"] = pd.to_numeric(ret_ant["pago"], errors="coerce")
-    if ret_ant["pago"].isna().any():
-        raise ValueError(f"[{CSV_SAE_MES_ANTERIOR_RETIROS}] hay pago vacío o no numérico.")
-    ret_ant["Suministrador"] = ret_ant["Suministrador"].astype("string").str.strip()
-    faltan_sum = sorted(set(ret_ant["Suministrador"]) - set(df_coord["Suministrador"]))
-    if faltan_sum:
-        raise ValueError(
-            f"[{CSV_SAE_MES_ANTERIOR_RETIROS}] Suministradores sin match en {COORD_XLSX}: {faltan_sum}"
-        )
-    total_ret_ant = float(ret_ant["pago"].sum())
-    clave_mes = df_pagos_medidor_plaba["Clave_Anio_Mes"]
-    ret_ant["Clave_Anio_Mes"] = int(AAMM) if pd.api.types.is_numeric_dtype(clave_mes) else str(AAMM)
-    if pd.api.types.is_numeric_dtype(df_pagos_medidor_plaba["tension"]):
-        ret_ant["tension"] = pd.to_numeric(ret_ant["tension"], errors="coerce")
-    ret_ant = pd.merge(ret_ant, df_coord, on="Suministrador", how="inner", validate="many_to_one")
-    check_pago_preserved(
-        pd.DataFrame({"pago": [total_ret_ant]}), ret_ant, name="SAE_MES_ANTERIOR_COORD", col="pago"
-    )
-    if abs(total_ret_ant - total_ant) > max(1.0, abs(total_ant)) * 1e-6:
-        log(
-            f"⚠️ SAE mes anterior: por medidor suma {total_ret_ant:,.6f} y por suministrador "
-            f"{total_ant:,.6f} (la Prorrata del parquet no suma 1 en algún cuarto)."
-        )
-    total_ant_ret = total_ret_ant
-    antes_total = pago_sum(df_pagos_medidor_plaba)
-    for col in ("Tipo_pago", "Tipo_ret"):
-        df_pagos_medidor_plaba[col] = df_pagos_medidor_plaba[col].astype(object)
-    df_pagos_medidor_plaba = pd.concat(
-        [df_pagos_medidor_plaba, ret_ant.reindex(columns=df_pagos_medidor_plaba.columns)],
-        ignore_index=True,
-    )
-    # Un medidor con BESS en el mes y en la ventana del mes anterior queda en
-    # UNA fila (la misma clave del mes): (clave, Suministrador, Tipo_pago) único.
-    orden_cols = list(df_pagos_medidor_plaba.columns)
-    llaves = [c for c in orden_cols if c != "pago"]
-    df_pagos_medidor_plaba = (
-        df_pagos_medidor_plaba.groupby(llaves, as_index=False, dropna=False, sort=False)["pago"].sum()
-    )[orden_cols]
-    check_unique_triplet_if_clave_repeats(
-        df_pagos_medidor_plaba, "PAGO_RETIRO + MES ANTERIOR", "clave", "Suministrador", "Tipo_pago"
-    )
-    despues_total = pago_sum(df_pagos_medidor_plaba)
-    log(
-        f"✅ PAGO_RETIRO + mes anterior | filas+={len(ret_ant):,} | "
-        f"pago_total {antes_total:,.6f} -> {despues_total:,.6f} (+{total_ant_ret:,.6f})"
-    )
-    if abs(despues_total - antes_total - total_ant_ret) > max(1.0, abs(total_ant_ret)) * 1e-9:
-        raise ValueError("[SAE_MES_ANTERIOR] El total de PAGO_RETIRO no cuadra al sumar el mes anterior.")
-
-# =============================================================================
 # 10) EXPORT PRINCIPAL
 # =============================================================================
 log(
@@ -1405,42 +1374,6 @@ df_pagos_prorrata["pago_prorrateado"] = (
     pd.to_numeric(df_pagos_prorrata["prorrata"], errors="coerce") *
     pd.to_numeric(df_pagos_prorrata["Sobrecosto"], errors="coerce")
 )
-
-# v11: los pagos del mes anterior, ya repartidos, a pagos_prorrateados.
-if df_sae_ant is not None and len(df_sae_ant.index):
-    fechas_ant = parsear_fechas_pagos(df_sae_ant["Fecha_Hora"])
-    if fechas_ant.isna().any():
-        raise ValueError(f"[{CSV_SAE_MES_ANTERIOR}] hay Fecha_Hora vacía o inválida.")
-    total_celda = df_sae_ant.groupby(["Bloque_15min", "CONFIGURACION"])["Pago"].transform("sum")
-    filas_ant = pd.DataFrame({
-        "FECHA_HORA": fechas_ant.dt.strftime("%Y-%m-%d %H:%M:%S"),
-        "Bloque_15min": pd.to_numeric(df_sae_ant["Bloque_15min"], errors="coerce"),
-        "CONFIGURACION": df_sae_ant["CONFIGURACION"],
-        "UNIDAD GENERADORA": df_sae_ant["CONFIGURACION"],
-        "Regla especial": "SAE ventana mes anterior (prorrateado en Balance_BESS)",
-        "Sobrecosto": total_celda,
-        "Tipo": df_sae_ant["Tipo_pago"],
-        "Cuarto de Hora": pd.to_numeric(df_sae_ant["Bloque_15min"], errors="coerce"),
-        "Suministrador": df_sae_ant["Suministrador"],
-        "prorrata": df_sae_ant["Pago"] / total_celda.where(total_celda != 0),
-        "pago_prorrateado": df_sae_ant["Pago"],
-    })
-    n0 = len(df_pagos_prorrata)
-    filas_ant = filas_ant.reindex(columns=df_pagos_prorrata.columns)
-    for col in df_pagos_prorrata.columns:
-        if isinstance(df_pagos_prorrata[col].dtype, pd.CategoricalDtype):
-            df_pagos_prorrata[col] = df_pagos_prorrata[col].astype(object)
-    df_pagos_prorrata = pd.concat([df_pagos_prorrata, filas_ant], ignore_index=True)
-    for col in ("Bloque_15min", "Cuarto de Hora", "Bloque_15min_retiros"):
-        if col in df_pagos_prorrata.columns:
-            df_pagos_prorrata[col] = pd.to_numeric(df_pagos_prorrata[col], errors="coerce").astype("Int64")
-    for col in ("FECHA_HORA", "CONFIGURACION", "UNIDAD GENERADORA", "Regla especial", "Tipo", "Suministrador"):
-        if col in df_pagos_prorrata.columns:
-            df_pagos_prorrata[col] = df_pagos_prorrata[col].astype("string")
-    log(
-        f"✅ pagos_prorrateados + mes anterior | filas {n0:,} -> {len(df_pagos_prorrata):,} | "
-        f"pago_prorrateado mes anterior={float(df_sae_ant['Pago'].sum()):,.6f}"
-    )
 
 OUT_PRORR = env("OUT_PRORR", "pagos_prorrateados.parquet")
 df_pagos_prorrata.to_parquet(OUT_PRORR, index=False, engine="pyarrow", compression="zstd")
@@ -2372,8 +2305,7 @@ def build_steps():
         "OUT_FILE": OUT_PAGO_RETIRO,
         "OUT_PAGO_RETIROS_CSV": OUT_PAGO_RETIROS_CSV,
         "OUT_PRORR": OUT_PRORRATA,
-        "CSV_SAE_MES_ANTERIOR": CSV_SAE_MES_ANTERIOR,
-        "CSV_SAE_MES_ANTERIOR_RETIROS": CSV_SAE_MES_ANTERIOR_RETIROS,
+        "CSV_PRORRATA_MES_ANTERIOR": CSV_PRORRATA_MES_ANTERIOR,
     }
 
     env_02 = {
