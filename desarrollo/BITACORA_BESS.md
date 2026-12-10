@@ -7680,3 +7680,30 @@ salía de -1 a -60. Ahora ordena por bloque como número y, dentro del bloque,
 por configuración como antes: -60, -59, …, -1, 1, 2, … Los bloques positivos
 quedan en el mismo orden que antes. El CSV de la prorrata del mes anterior ya
 iba ordenado por número.
+
+## 2026-12-10 (10) — Buscar_Puntos_PRMTE: datos del punto en un mes
+
+Pedido del usuario: que la herramienta de buscar puntos PRMTE permita,
+como opción aparte, poner una clave AAMM y ver si el punto tiene datos y
+cuáles (flujo, energía, etc.). La búsqueda queda igual. Abajo hay un cuadro
+"Datos del punto elegido en un mes" con la clave AAMM (por defecto, el mes
+anterior) y el botón "Consultar datos". Usa el punto seleccionado en la
+lista o, si no hay ninguno, el id escrito.
+
+`consultar_datos` pide a `medidas-v2/measurement` los canales 1 y 3, igual
+que la descarga: una llamada por canal y de cada una solo ese canal. La
+energía suma solo las filas principales, igual que el balance. La ventana
+de resultado muestra:
+- la cabecera de la API (coordinado, subestación, medidores, última lectura);
+- por canal, con su slug y su descripción de la API: filas, cuartos con
+  valor contra los del mes, primer y último intervalo, energía, máximo y
+  mínimo;
+- el flujo: qué canal predomina y el neto canal 1 − canal 3, desde el punto
+  de vista del medidor (el signo en el balance lo da la homologación);
+- la energía por día según la fecha de `dateRange`;
+- los botones "Copiar resumen" y "Guardar cuartos (CSV)" (`;` y coma
+  decimal).
+
+La herramienta sigue sin depender del resto del programa. Tests con
+respuestas simuladas. No se pudo abrir la ventana aquí porque el contenedor
+no tiene tkinter.

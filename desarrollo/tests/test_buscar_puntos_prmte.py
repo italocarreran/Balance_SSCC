@@ -219,3 +219,85 @@ class TestListaIncompletaYComprobar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDatosDelMes(unittest.TestCase):
+    """Opcion aparte: los datos de un punto en una clave AAMM."""
+
+    @staticmethod
+    def respuesta(n_dias=2, vacios=0, sin_medidas=False):
+        medidas = []
+        for d in range(1, n_dias + 1):
+            for q in range(96):
+                h, m = divmod(q * 15, 60)
+                medidas.append({
+                    "dateRange": f"2026-11-{d:02d}T{h:02d}:{m:02d}:00.000Z",
+                    "utcRange": "x", "principal": True,
+                    "channel1": "" if (d == 1 and q < vacios) else "1.5",
+                    "channel2": "99", "channel3": "0.5",
+                })
+        # Una fila no principal: no suma.
+        medidas.append({"dateRange": "2026-11-01T00:00:00.000Z", "principal": False,
+                        "channel1": "1000", "channel3": "1000"})
+        return [{
+            "measurement": [] if sin_medidas else medidas,
+            "measurer": [{"name": "MED-1", "principal": True}],
+            "coordinatorId": "C1", "measurePointId": "P1", "period": 202611,
+            "subStation": "SE 1", "lastReadingDate": "2026-12-01",
+            "channel": [{"channelId": 1, "slug": "kWhD", "description": "Entregada"},
+                        {"channelId": 3, "slug": "kWhR", "description": "Recibida"}],
+        }]
+
+    def get(self, datos, status=200):
+        pedidos = []
+
+        class R:
+            status_code, text = status, "error"
+
+            def json(self):
+                return datos
+
+        def get(url, params=None, **_):
+            pedidos.append(params)
+            return R()
+
+        return get, pedidos
+
+    def test_aamm(self):
+        self.assertEqual(bp.periodo_desde_aamm("2611"), "202611")
+        self.assertEqual(bp.cuartos_del_mes("202611"), 30 * 96)
+        for malo in ("261", "2613", "nov", ""):
+            with self.assertRaises(ValueError):
+                bp.periodo_desde_aamm(malo)
+
+    def test_energia_flujo_y_dias(self):
+        get, pedidos = self.get(self.respuesta(vacios=4))
+        datos = bp.consultar_datos("t", "P1", "2611", get=get)
+        self.assertEqual([p["channelId"] for p in pedidos], [1, 3])
+        self.assertEqual({p["period"] for p in pedidos}, {"202611010000"})
+        c1, c3 = datos["canales"][1], datos["canales"][3]
+        self.assertEqual((c1["slug"], c3["slug"]), ("kWhD", "kWhR"))
+        self.assertEqual(c1["con_valor"], 192 - 4)
+        self.assertAlmostEqual(c1["energia"], 1.5 * 188)   # sin la no principal
+        self.assertAlmostEqual(c3["energia"], 0.5 * 192)
+        self.assertAlmostEqual(datos["por_dia"]["2026-11-02"][1], 1.5 * 96)
+        texto = bp.resumen_datos(datos)
+        self.assertIn("Predomina canal 1 (kWhD)", texto)
+        self.assertIn("faltan 2.692 para el mes completo", texto)
+        self.assertIn("Neto canal 1 (kWhD) − canal 3 (kWhR): 186,000", texto)
+        self.assertNotIn("SIN DATOS", texto)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta = Path(tmp) / "x.csv"
+            bp.guardar_csv_datos(datos, ruta)
+            lineas = ruta.read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(lineas[0], "Punto;dateRange;utcRange;principal;canal 1 (kWhD);canal 3 (kWhR)")
+        self.assertEqual(len(lineas), 1 + 192 + 1)
+
+    def test_sin_datos_y_error_de_la_api(self):
+        get, _ = self.get(self.respuesta(sin_medidas=True))
+        self.assertIn("SIN DATOS", bp.resumen_datos(bp.consultar_datos("t", "P1", "2611", get=get)))
+        get, _ = self.get(None, status=401)
+        texto = bp.resumen_datos(bp.consultar_datos("t", "P1", "2611", get=get))
+        self.assertIn("SIN DATOS", texto)
+        self.assertIn("HTTP 401", texto)
