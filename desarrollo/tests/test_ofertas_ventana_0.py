@@ -277,6 +277,21 @@ class CalculoConElMesAnterior(Caso):
             # Con su CMg de octubre (Q = 50 + hora en la prueba).
             self.assertTrue(pd.to_numeric(antes["CMg"]).gt(0).all(), hoja)
 
+    def test_el_reporte_no_cuenta_el_adj_sscc_de_octubre(self):
+        # Pedido 2026-12-10: "Las horas con Adj SSCC no coinciden con las
+        # adjudicadas" en muchas centrales: se contaban las 15 horas del
+        # 31-10, que no estan en las Subastas de noviembre.
+        from Script.nucleo import reporte as r
+
+        self.traer()
+        self._pagos({"ecostos", "re545"})
+        resumen = nucleo.resumen_por_central(
+            self.base / nucleo.nombre_salida("2611"), registrar=silencio)
+        fila = resumen.iloc[0]
+        self.assertGreater(fila[r.C_HORAS_SUB], 0)
+        self.assertEqual(fila[r.C_HORAS_ADJ], fila[r.C_HORAS_SUB])
+        self.assertEqual(r._alerta(r.C_HORAS_SUB, fila.to_dict()), "")
+
     def test_la_energia_del_31_concilia_y_no_se_pierde(self):
         self.traer()
         lineas = self._pagos({"ecostos", "re545"})

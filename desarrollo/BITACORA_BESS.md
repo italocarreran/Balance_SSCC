@@ -7480,3 +7480,18 @@ el 31-07 adentro, la prorrata de agosto y el CSV de enero). Suite completa OK.
 calendario con y sin cambio de hora, sin alerta cuando cuadra, alerta
 cuando faltan cuartos; y la corrida de noviembre sin VAN-001). Suite
 completa OK.
+
+## 2026-12-10 — Reporte: "Las horas con Adj SSCC no coinciden con las adjudicadas" en muchas centrales
+
+- Lo vio el usuario en el reporte de noviembre. Causa: con la ventana 0
+  completa, `Calculo E Costos` trae las filas del 31-10 desde las 10:00
+  (Bloque horario <= 0) con su `Adj SSCC` de las Subastas de octubre. El
+  reporte sumaba esas 15 horas a "Horas con Adj SSCC", pero "Horas
+  adjudicadas" sale de la hoja Subastas de noviembre, que no las tiene:
+  toda central adjudicada el 31-10 quedaba con 15 horas de más.
+- Arreglo (`nucleo/reporte.py`): "Horas con Adj SSCC" cuenta solo las
+  filas con Bloque horario > 0, igual que "días con medidas". La plata y la
+  energía de esas filas siguen contando (se pagan este mes).
+
+**Verificación:** `test_ofertas_ventana_0.py` (18, +1: sin el arreglo da
+63 h contra 48; con él, iguales y sin alerta). Suite completa OK.
