@@ -23,7 +23,7 @@ Desde 2026-10-06 la bitácora está separada en dos: esta, del BESS (`Balance_BE
   anterior en `BESS/Mes anterior/`. Falta: correr noviembre real en
   Windows (boton Traer -> 11_ de octubre; regenerar Ofertas SSCC, E Costos,
   RE545 y PRORRATA_RETIROS) y ver la fila nueva y su boton en la ventana.
-- **SAE de la ventana del mes anterior (2026-12-10 (2) y (3)):** hecho en
+- **SAE de la ventana del mes anterior (2026-12-10 (2) a (5)):** hecho en
   Balance_BESS y en la v11 del programa de prorrateo
   (`desarrollo/prorrateo_externo/`). Falta: correr noviembre real (Traer el
   11_ y el parquet de octubre en `Mes anterior/`, generar el SAE) y entregar
@@ -7573,3 +7573,77 @@ no genera nada). La corrida de noviembre reparte 25/75 por suministrador y
 CSV generados por Balance_BESS: +60.000 exactos en PAGO_EMPRESAS_BESS y en
 9_Pagos_Retiros (por medidor); sin los archivos, igual que la v10. Suite
 completa OK.
+
+## 2026-12-10 (4) — Mes anterior: "Origen" en la ventana, Traer liviano del parquet y el SAE queda viejo si cambia
+
+- Pedidos del usuario: "en la ventana pon el origen como en el cmg, fd,
+  etc"; "se demora mucho en traer, es por el peso? [...] 904.484 KB"; "si
+  cambia, debe afectar la linea del csv sae".
+- **Origen:** las dos filas de `Mes anterior/` dicen "Origen: ..." con link
+  (origenes.py): el parquet, a la carpeta `01 PAGO LATERAL POR MEDIDOR` del
+  Definitivo del mes anterior; el 11_, a la carpeta del balance Definitivo
+  del mes anterior anotada en la ventana.
+- **Traer:** ya no copia el parquet entero. Lee de T: solo los cuartos del
+  último día con 4 horas de margen (lo único que usa el SAE) y las columnas
+  que usa, y escribe un parquet chico. Con el archivo ordenado por cuarto
+  (lo normal), en una prueba de 9 M filas leyó el 6 % del archivo.
+- **Vigencia:** la fila del CSV SAE usa el parquet y el 11_ anterior: si
+  cualquiera es más nuevo que el CSV, pasa a pendiente ("desactualizado").
+
+**Verificación:** `test_ofertas_ventana_0.py` (27, +2). Suite completa OK.
+
+## 2026-12-10 (5) — SAE: vuelve a llevar todo; aparte va la PRORRATA del mes anterior (reemplaza (2) y (3))
+
+- El usuario aclaró: "el csv sae que sale hoy, con fecha y bloques negativos
+  [...] ahí irían los datos para la planilla 4 y la prorrata de noviembre. En
+  el otro csv con la prorrata de la ventana del mes anterior, para sumar a la
+  prorrata actual"; "al otro csv ponle igual 2610, pero que al sumarse en la 9
+  queden todos con 2611"; "fíjate que los bloques negativos del mes anterior
+  no confundan el prorrateo".
+- **Balance_BESS (`csv_sae.py`):** SAE_AAMM.csv vuelve a ser el de siempre,
+  con los cuartos del mes anterior (fecha real, Bloque_15min <= 0). Se
+  quitaron los dos CSV de pagos ya repartidos de (2)/(3). Va un solo CSV
+  aparte, `SAE_AAMM_prorrata_mes_anterior.csv`: las filas del parquet de
+  retiros por medidor del mes anterior para esos cuartos, con sus columnas
+  (Clave_Anio_Mes real = mes anterior, barra, tensión, Suministrador, Retiro,
+  clave, Tipo, Medida_kWh, Prorrata), `Cuarto de Hora` corrido (el mismo
+  Bloque_15min del SAE) y `Cuarto de Hora mes anterior` (su número en ese
+  mes). Sin el parquet no se genera ninguno de los dos.
+- **Prorrateo v11 (rehecha desde la v10):** paso 01, una vista `ret_all` =
+  parquet del mes + ese CSV con Clave_Anio_Mes = AAMM; todos los cruces usan
+  esa vista, así que los bloques <= 0 se reparten con el mismo cálculo que el
+  resto (PAGO_EMPRESAS por Medida_kWh, PAGO_RETIRO por Prorrata) y en 9_Pagos
+  todo queda con AAMM (un medidor con ventana y mes queda en una fila).
+  Para que los negativos no confundan: el CSV tiene que traer solo cuartos
+  <= 0 y la clave del mes anterior; el parquet del mes, ninguno <= 0; un pago
+  <= 0 sin prorrata detiene la corrida (antes el INNER lo perdía sin aviso);
+  en septiembre los <= 0 no pasan por la homologación del cambio de hora ni
+  por la validación de fechas del mes.
+
+**Verificación:** `test_ofertas_ventana_0.py` (el SAE lleva el 31-10 -59..0
+y el CSV aparte trae esos cuartos, ninguno del mes, con clave 2610).
+Prorrateo sintético 2611: sin bloques <= 0, igual que la v10; con ellos y el
+CSV, +60.000 exactos en PAGO_EMPRESAS_BESS y 9_Pagos_Retiros, todo 2611; sin
+el CSV, se detiene. Septiembre 2027 (día corto 5) con el 31-08: los <= 0
+intactos y los de septiembre homologados. Suite completa OK.
+
+## 2026-12-10 (6) — Mes anterior: de -1 para atrás, sin cero (espejo de los del mes)
+
+- Pedido del usuario: "que quede como espejo de los sae, si los sae hoy van
+  de 1 en adelante, debe ir de -1 para atrás [...] si toma el cero es
+  difícil saber si ese bloque cero es de nov o oct".
+- `ventana_anterior.corrido(valor, desfase) = valor - (desfase + 1)` (y
+  `sin_correr`, lo contrario) es el único lugar del corrimiento: Cuarto de
+  Hora / Bloque horario, Hora Mes, CMg, Subastas, FD, prorrata del 11_
+  anterior y la del parquet. El 31-10 desde las 10:00 queda en los cuartos
+  -60..-1 y las horas -10..-1 (antes -59..0 y -9..0). Los filtros del último
+  día pasan a `>=` para no perder la primera hora del día de 25 horas.
+- Prorrateo v11: la prorrata del mes anterior tiene que venir con cuartos
+  negativos (sin 0) y un pago con Bloque_15min = 0 detiene la corrida (no se
+  sabe de qué mes es).
+
+**Verificación:** `test_ofertas_ventana_0.py` (E Costos y RE545 con el 31-10
+en -60..-1, sin 0, con su CMg, Adj SSCC y FD de octubre; el SAE y la
+prorrata aparte con los mismos cuartos). Prorrateo sintético: -60..-1 con
++60.000 exactos; un bloque 0 se rechaza; septiembre con el 31-08 en -60..-1.
+Suite completa OK.

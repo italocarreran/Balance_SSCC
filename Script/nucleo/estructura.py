@@ -591,7 +591,7 @@ def revisar_estructura(carpeta_base, aamm=None):
                 ID_FILA_MES_ANTERIOR, archivo_antes.name, 1, "ok",
                 f"de aqui sale la ultima ventana de {anio_antes}-{mes_antes:02d} "
                 f"(ventana 0 de este mes)",
-                ruta=archivo_antes,
+                ruta=archivo_antes, origen="once_anterior",
             ))
         else:
             filas.append(_fila(
@@ -599,7 +599,7 @@ def revisar_estructura(carpeta_base, aamm=None):
                 "pendiente",
                 "Traer: el Definitivo del mes anterior; la ventana 0 es su "
                 "ultima ventana",
-                ruta=carpeta_antes, es_carpeta=True,
+                ruta=carpeta_antes, es_carpeta=True, origen="once_anterior",
             ))
         # El parquet de retiros por medidor del mes anterior: para repartir
         # por medidor, en el SAE, los pagos de la ventana 0 de ese mes.
@@ -609,7 +609,7 @@ def revisar_estructura(carpeta_base, aamm=None):
             filas.append(_fila(
                 ID_FILA_RETIROS_ANTERIOR, retiros_antes.name, 1, "ok",
                 "reparte por medidor, en el SAE, la ventana 0 del mes anterior",
-                ruta=retiros_antes,
+                ruta=retiros_antes, origen="retiros_anterior",
             ))
         else:
             filas.append(_fila(
@@ -617,7 +617,7 @@ def revisar_estructura(carpeta_base, aamm=None):
                 "pendiente",
                 "Traer: el parquet del Definitivo del mes anterior (01 PAGO "
                 "LATERAL POR MEDIDOR); lo pide el SAE",
-                ruta=carpeta_antes, es_carpeta=True,
+                ruta=carpeta_antes, es_carpeta=True, origen="retiros_anterior",
             ))
 
     # ---- Cmg/ -----------------------------------------------------
