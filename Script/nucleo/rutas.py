@@ -614,6 +614,35 @@ TAREAS_MES_ANTERIOR = (
     "consolidado:ofertas_sscc", "pagos:ecostos", "pagos:re545",
     "pagos:prorrata_retiros",
 )
+# La fila del parquet de retiros por medidor del mes anterior.
+ID_FILA_RETIROS_ANTERIOR = "mes_anterior_retiros"
+
+
+def nombre_retiros_anterior(anio, mes):
+    """retiros_y_prorrata_por_medidor_<AAMM del mes anterior>.parquet"""
+
+    from .parametros import NOMBRE_RETIROS_PARQUET
+
+    anio_a, mes_a = mes_anterior(anio, mes)
+    return f"{NOMBRE_RETIROS_PARQUET}_{anio_a % 100:02d}{mes_a:02d}.parquet"
+
+
+def buscar_retiros_anterior(mes_anterior_dir, anio, mes):
+    """El parquet de retiros del mes anterior en 'Mes anterior/', o None."""
+
+    ruta = Path(mes_anterior_dir) / nombre_retiros_anterior(anio, mes)
+    return ruta if ruta.is_file() else None
+
+
+def carpeta_pago_lateral(anio, mes):
+    """Donde deja el parquet el prorrateo del Definitivo del mes anterior."""
+
+    from .parametros import CARPETA_PAGO_LATERAL_MEDIDOR
+
+    anio_a, mes_a = mes_anterior(anio, mes)
+    return Path(CARPETA_PAGO_LATERAL_MEDIDOR.format(
+        anio=anio_a, aamm=f"{anio_a % 100:02d}{mes_a:02d}",
+    ))
 
 
 def buscar_11_anterior(mes_anterior_dir, anio, mes):

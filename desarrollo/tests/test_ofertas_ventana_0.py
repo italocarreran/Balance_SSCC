@@ -149,6 +149,27 @@ def prorrata_octubre():
     })
 
 
+def escribir_retiros(ruta, aamm="2610", cuartos=range(2881, 2977)):
+    """El parquet de retiros por medidor de octubre: A pesa 1, B pesa 3 (dos medidores)."""
+
+    filas = []
+    for q in cuartos:
+        for sumi, retiro, clave, medida, prorrata in (
+            ("OCTUBRE A", "RET A", "A1", 10.0, 0.25),
+            ("OCTUBRE B", "RET B", "B1", 20.0, 0.50),
+            ("OCTUBRE B", "RET B", "B2", 10.0, 0.25),
+        ):
+            filas.append({
+                "Clave_Anio_Mes": int(aamm), "nombre_barra": "BARRA", "tension": 220,
+                "nombre_barra_cmg": "BARRA_220", "Suministrador": sumi, "Retiro": retiro,
+                "clave": clave, "Cuarto de Hora": q, "Medida_kWh": medida,
+                "Prorrata": prorrata, "Tipo": "L",
+            })
+    Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(filas).to_parquet(ruta, index=False)
+    return Path(ruta)
+
+
 class Caso(unittest.TestCase):
     """Un caso de noviembre (caso antiguo: todo en la raiz) con octubre al lado."""
 
@@ -175,6 +196,27 @@ class Caso(unittest.TestCase):
 
 
 class TraerYArbol(Caso):
+
+    def test_traer_el_parquet_de_retiros_y_el_arbol_lo_muestra(self):
+        filas = {f["id"]: f for f in nucleo.revisar_estructura(self.base, "2611")[1]}
+        self.assertEqual(filas[nucleo.ID_FILA_RETIROS_ANTERIOR]["estado"], "pendiente")
+        copiado = CalculoConElMesAnterior.traer_retiros(self)
+        self.assertEqual(copiado.name, "retiros_y_prorrata_por_medidor_2610.parquet")
+        self.assertEqual(copiado.parent, self.dir_antes)
+        filas = {f["id"]: f for f in nucleo.revisar_estructura(self.base, "2611")[1]}
+        self.assertEqual(filas[nucleo.ID_FILA_RETIROS_ANTERIOR]["estado"], "ok")
+        filas = {f["id"]: f for f in nucleo.revisar_estructura(self.base, "2610")[1]}
+        self.assertNotIn(nucleo.ID_FILA_RETIROS_ANTERIOR, filas)
+
+    def test_no_acepta_retiros_de_otro_mes(self):
+        otro = escribir_retiros(self.base.parent / "otro" / "retiros_y_prorrata_por_medidor.parquet", "2609")
+        with self.assertRaises(nucleo.ErrorEntrada):
+            nucleo.traer_retiros_anterior(self.base, "2611", otro, registrar=silencio)
+
+    def test_la_carpeta_del_definitivo_del_mes_anterior(self):
+        ruta = str(nucleo.carpeta_pago_lateral(2027, 1)).replace("/", "\\")
+        self.assertTrue(ruta.endswith(
+            "Plabacom\\2026\\2612\\02 Definitivo\\01 PAGO LATERAL POR MEDIDOR"), ruta)
 
     def test_traer_copia_el_11_de_octubre_y_el_arbol_lo_muestra(self):
         filas = {f["id"]: f for f in nucleo.revisar_estructura(self.base, "2611")[1]}
@@ -292,16 +334,30 @@ class CalculoConElMesAnterior(Caso):
         self.assertEqual(fila[r.C_HORAS_ADJ], fila[r.C_HORAS_SUB])
         self.assertEqual(r._alerta(r.C_HORAS_SUB, fila.to_dict()), "")
 
+    def traer_retiros(self):
+        carpeta = self.base.parent / "T" / "01 PAGO LATERAL POR MEDIDOR"
+        escribir_retiros(carpeta / "retiros_y_prorrata_por_medidor.parquet")
+        return nucleo.traer_retiros_anterior(self.base, "2611", carpeta, registrar=silencio)
+
+    def test_el_csv_sae_pide_el_parquet_de_retiros(self):
+        self.traer()
+        self._pagos({"ecostos", "re545"})
+        with self.assertRaises(nucleo.ErrorEntrada) as error:
+            nucleo.generar_csv_sae(self.base, "2611", registrar=silencio)
+        self.assertIn("retiros_y_prorrata_por_medidor_2610.parquet", str(error.exception))
+        # Sin el, tampoco queda un SAE_AAMM.csv sin esos pagos.
+        self.assertFalse((self.base / nucleo.nombre_csv_sae("2611")).exists())
+
     def test_el_csv_sae_deja_el_31_aparte_y_prorrateado(self):
-        from Script.nucleo.csv_sae import nombre_csv_mes_anterior
+        from Script.nucleo.csv_sae import nombre_csv_mes_anterior, nombre_csv_retiros_anterior
 
         self.traer()
+        self.traer_retiros()
         self._pagos({"ecostos", "re545"})
         principal = nucleo.generar_csv_sae(self.base, "2611", registrar=silencio)
         aparte = principal.with_name(nombre_csv_mes_anterior("2611"))
         sae = pd.read_csv(principal, encoding="utf-8-sig")
         self.assertTrue((sae["Bloque_15min"] >= 1).all())
-        self.assertTrue(aparte.is_file())
         df = pd.read_csv(aparte, encoding="utf-8-sig")
         self.assertEqual(set(df["Clave_Anio_Mes"]), {2611})
         self.assertTrue((df["Bloque_15min"] <= 0).all())
@@ -310,10 +366,9 @@ class CalculoConElMesAnterior(Caso):
         # El 31 completo desde las 10:00: bloques 2917..2976 de octubre.
         self.assertEqual(df["Bloque_15min_mes_anterior"].min(), 2917)
         self.assertEqual(df["Bloque_15min_mes_anterior"].max(), 2976)
-        # Repartido 25 % / 75 % y sin perder plata: lo de las dos hojas.
+        # Por suministrador, segun Medida_kWh: A 10, B 30 -> 25 % / 75 %.
         por_emp = df.groupby("Suministrador")["Pago"].sum()
         self.assertAlmostEqual(por_emp["OCTUBRE B"], 3 * por_emp["OCTUBRE A"], places=3)
-        libro = self.base / nucleo.nombre_salida("2611")
         total = 0.0
         for hoja in (nucleo.HOJA_CALCULO_ECOSTOS, nucleo.HOJA_CALCULO_RE545):
             h = self._hoja(hoja)
@@ -321,7 +376,16 @@ class CalculoConElMesAnterior(Caso):
             total += pd.to_numeric(h.loc[antes, "Monto a compensar"], errors="coerce").fillna(0).sum()
         self.assertGreater(abs(total), 0)
         self.assertAlmostEqual(df["Pago"].sum(), total, places=2)
-        del libro
+        # Por medidor, segun la columna Prorrata: A1 25 %, B1 50 %, B2 25 %.
+        ret = pd.read_csv(principal.with_name(nombre_csv_retiros_anterior("2611")),
+                          encoding="utf-8-sig")
+        self.assertEqual(set(ret["Clave_Anio_Mes"]), {2611})
+        self.assertEqual(sorted(ret["clave"]), ["A1", "B1", "B2"])
+        pago = ret.set_index("clave")["pago"]
+        self.assertAlmostEqual(pago["B1"], 2 * pago["A1"], places=3)
+        self.assertAlmostEqual(pago["B2"], pago["A1"], places=3)
+        self.assertAlmostEqual(ret["pago"].sum(), total, places=2)
+        self.assertEqual(set(ret["Tipo_pago"]), {"BESS"})
 
     def test_la_energia_del_31_concilia_y_no_se_pierde(self):
         self.traer()

@@ -284,34 +284,118 @@ def construir_csv_mes_anterior(antes, df_prorrata, aamm, desfase):
     return texto, totales, sin_prorrata
 
 
+ENCABEZADO_CSV_RETIROS = (
+    "Clave_Anio_Mes,nombre_barra,tension,nombre_barra_cmg,Suministrador,"
+    "Retiro,clave,Tipo_pago,Tipo_ret,pago"
+)
+_CLAVES_RETIRO = ("nombre_barra", "tension", "nombre_barra_cmg",
+                  "Suministrador", "Retiro", "clave", "Tipo_ret")
+
+
+def nombre_csv_retiros_anterior(aamm):
+    return f"SAE_{aamm}_ventana_mes_anterior_retiros.csv"
+
+
+def prorrata_por_suministrador(df_retiros, desfase):
+    """
+    (Cuarto de Hora corrido, Suministrador, Prorrata) desde el parquet:
+    Medida_kWh del suministrador / la del cuarto, como el paso 01 del
+    prorrateo (su prorrata_sum).
+    """
+
+    from .prorrata_retiros import COL_CUARTO, COL_PRORRATA, COL_SUMINISTRADOR
+
+    suma = df_retiros.groupby(["Cuarto de Hora", "Suministrador"], as_index=False)["Medida_kWh"].sum()
+    total = suma.groupby("Cuarto de Hora")["Medida_kWh"].transform("sum")
+    return pd.DataFrame({
+        COL_CUARTO: suma["Cuarto de Hora"].astype(int) - int(desfase),
+        COL_SUMINISTRADOR: suma["Suministrador"].astype(str),
+        COL_PRORRATA: (suma["Medida_kWh"] / total.where(total != 0)).fillna(0.0),
+    })
+
+
+def construir_csv_retiros_anterior(antes, df_retiros, aamm, desfase):
+    """
+    PAGO_RETIRO de los cuartos del mes anterior, como el paso 01 del
+    prorrateo: pago(retiro) = suma por cuarto de Prorrata(fila) x pago del
+    cuarto (todas las configuraciones), con Clave_Anio_Mes = AAMM.
+    Devuelve (texto, total).
+    """
+
+    aamm = validar_aamm(aamm)
+    por_cuarto = {}
+    for (bloque, _config), (_fecha, pago) in antes.items():
+        por_cuarto[bloque + int(desfase)] = por_cuarto.get(bloque + int(desfase), 0.0) + pago
+    df = df_retiros[df_retiros["Cuarto de Hora"].isin(list(por_cuarto))].copy()
+    df["pago"] = df["Prorrata"] * df["Cuarto de Hora"].map(por_cuarto)
+    claves = list(_CLAVES_RETIRO)
+    for c in claves:
+        df[c] = df[c].astype("string").fillna("")
+    agrupado = df.groupby(claves, as_index=False, sort=True)["pago"].sum()
+    agrupado = agrupado[agrupado["pago"].abs() > EPS_CERO]
+    lineas = [ENCABEZADO_CSV_RETIROS]
+    for fila in agrupado.itertuples(index=False):
+        lineas.append(",".join((
+            aamm, _valor_csv(fila.nombre_barra), _valor_csv(fila.tension),
+            _valor_csv(fila.nombre_barra_cmg), _valor_csv(fila.Suministrador),
+            _valor_csv(fila.Retiro), _valor_csv(fila.clave),
+            _valor_csv(TIPO_PAGO_SALIDA), _valor_csv(fila.Tipo_ret),
+            f"{fila.pago:.{DECIMALES_ANTERIOR}f}",
+        )))
+    texto = "\r\n".join(lineas) + "\r\n" if len(lineas) > 1 else None
+    return texto, float(agrupado["pago"].sum())
+
+
 def _escribir_mes_anterior(rutas, aamm, antes, registrar):
-    """El CSV de la ventana del mes anterior. Devuelve su ruta (o None)."""
+    """
+    Los dos CSV de la ventana del mes anterior (por suministrador y por
+    medidor), desde el parquet de retiros de ese mes en 'Mes anterior/'.
+    Devuelve sus rutas (o () si no hay pagos del mes anterior).
+    """
 
     from . import ventana_anterior
-    from .rutas import buscar_11_anterior, periodo_desde_aamm
+    from .rutas import (
+        buscar_11_anterior, buscar_retiros_anterior, nombre_retiros_anterior,
+        periodo_desde_aamm,
+    )
 
     destino = rutas["csv_sae"].with_name(nombre_csv_mes_anterior(aamm))
+    destino_ret = rutas["csv_sae"].with_name(nombre_csv_retiros_anterior(aamm))
     con_pago = {k: v for k, v in antes.items() if abs(v[1]) > EPS_CERO}
     if not con_pago:
-        if destino.exists():
-            destino.unlink()
-        return None
+        for viejo in (destino, destino_ret):
+            if viejo.exists():
+                viejo.unlink()
+        return ()
 
     total = sum(v[1] for v in con_pago.values())
     anio, mes = periodo_desde_aamm(aamm)
-    ruta_11 = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
-    if ruta_11 is None:
+    ruta_ret = buscar_retiros_anterior(rutas["mes_anterior_dir"], anio, mes)
+    if ruta_ret is None:
         raise ErrorEntrada(
             f"La ventana 0 tiene {len(con_pago):,} pago(s) del mes anterior "
-            f"(total {total:,.2f}) y para repartirlos hace falta el 11_ de ese "
-            "mes en 'Mes anterior/' (su prorrata de retiros). Traelo y vuelve "
-            "a generar el CSV."
+            f"(total {total:,.2f}) y para repartirlos por medidor hace falta "
+            f"{nombre_retiros_anterior(anio, mes)} en 'Mes anterior/' (boton "
+            "Traer de su fila). Traelo y vuelve a generar el CSV."
         )
-    pedidos = {bloque for bloque, _ in con_pago}
-    df_prorrata = ventana_anterior.leer_prorrata_anterior(
-        ruta_11, pedidos, registrar=registrar, anio=anio, mes=mes,
-    )
-    desfase = ventana_anterior.desfase_cuartos(ruta_11)
+    # El numero de los cuartos en ese mes: el ultimo cuarto del 11_
+    # anterior; sin el, el del calendario.
+    ruta_11 = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
+    a, m = ventana_anterior.anterior(anio, mes)
+    desfase = (ventana_anterior.desfase_cuartos(ruta_11) if ruta_11
+               else ventana_anterior.cuartos_del_calendario(a, m))
+    if ruta_11:
+        ventana_anterior.revisar_calendario(ruta_11, a, m, desfase, registrar, etapa="CSV SAE")
+
+    registrar(f"  leyendo {ruta_ret.name} (cuartos de la ventana 0)...")
+    pedidos = {bloque + desfase for bloque, _ in con_pago}
+    df_ret = ventana_anterior.leer_retiros_anterior(ruta_ret, pedidos)
+    claves = set(df_ret["Clave_Anio_Mes"].astype(str).str.strip())
+    aamm_a = f"{a % 100:02d}{m:02d}"
+    if claves - {aamm_a}:
+        raise ErrorEntrada(f"{ruta_ret.name} no es de {aamm_a}: trae {sorted(claves)}.")
+
+    df_prorrata = prorrata_por_suministrador(df_ret, desfase)
     texto, totales, sin_prorrata = construir_csv_mes_anterior(
         con_pago, df_prorrata, aamm, desfase,
     )
@@ -320,18 +404,31 @@ def _escribir_mes_anterior(rutas, aamm, antes, registrar):
         muestra = ", ".join(f"{c} bloque {b}" for b, c in sorted(sin_prorrata)[:5])
         raise ErrorEntrada(
             f"{len(sin_prorrata):,} pago(s) del mes anterior (total "
-            f"{perdido:,.2f}) no tienen prorrata en {ruta_11.name} "
-            f"({muestra}{'...' if len(sin_prorrata) > 5 else ''}): revisa su "
-            "hoja PRORRATA_RETIROS."
+            f"{perdido:,.2f}) no tienen retiros en {ruta_ret.name} "
+            f"({muestra}{'...' if len(sin_prorrata) > 5 else ''})."
         )
-    with open(destino, "w", encoding="utf-8-sig", newline="") as archivo:
-        archivo.write(texto)
+    texto_ret, total_ret = construir_csv_retiros_anterior(con_pago, df_ret, aamm, desfase)
+    if texto_ret is None:
+        raise ErrorEntrada(
+            f"{ruta_ret.name} no reparte por medidor los pagos del mes anterior "
+            "(su columna Prorrata da 0 en esos cuartos)."
+        )
+    for ruta, contenido in ((destino, texto), (destino_ret, texto_ret)):
+        with open(ruta, "w", encoding="utf-8-sig", newline="") as archivo:
+            archivo.write(contenido)
     repartido = sum(totales.values())
     registrar(
         f"  ventana 0, cuartos del mes anterior: {total:,.2f} repartido(s) con "
-        f"la prorrata de {ruta_11.name} ({repartido:,.2f}) -> {destino.name}"
+        f"{ruta_ret.name}: por suministrador {repartido:,.2f} -> {destino.name}; "
+        f"por medidor {total_ret:,.2f} -> {destino_ret.name}"
     )
-    return destino
+    if abs(total_ret - total) > max(1.0, abs(total)) * 1e-6:
+        registrar(
+            f"  [AVISO] por medidor suma {total_ret:,.2f} y no {total:,.2f}: la "
+            "columna Prorrata del parquet no suma 1 en algun cuarto (el prorrateo "
+            "del mes hace lo mismo)."
+        )
+    return destino, destino_ret
 
 
 def generar_csv_sae(carpeta_base, aamm, registrar=print, progreso=None):

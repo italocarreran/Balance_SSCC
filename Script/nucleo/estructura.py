@@ -29,6 +29,7 @@ from .prorrata_retiros import buscar_archivo_prorrata
 from .reasignaciones import ID_FILA_REASIGNACIONES, buscar_archivo_reasignaciones
 from .rutas import (
     ID_FILA_MES_ANTERIOR, buscar_11_anterior, buscar_archivo_ofertas,
+    ID_FILA_RETIROS_ANTERIOR, buscar_retiros_anterior, nombre_retiros_anterior,
     buscar_archivo_sscc_desempeno,
     buscar_soc, mes_anterior, periodo_desde_aamm, resolver_rutas, validar_aamm,
 )
@@ -571,6 +572,7 @@ def revisar_estructura(carpeta_base, aamm=None):
     # No bloquea: sin el, la ventana 0 va solo con las horas del mes y se
     # avisa. Lo trae el boton "Traer" de la fila.
     rutas["once_anterior"] = None
+    rutas["retiros_anterior"] = None
     if periodo[0] and periodo >= PRIMER_MES_VENTANA_0_COMPLETA:
         anio_antes, mes_antes = mes_anterior(*periodo)
         aamm_antes = f"{anio_antes % 100:02d}{mes_antes:02d}"
@@ -597,6 +599,24 @@ def revisar_estructura(carpeta_base, aamm=None):
                 "pendiente",
                 "Traer: el Definitivo del mes anterior; la ventana 0 es su "
                 "ultima ventana",
+                ruta=carpeta_antes, es_carpeta=True,
+            ))
+        # El parquet de retiros por medidor del mes anterior: para repartir
+        # por medidor, en el SAE, los pagos de la ventana 0 de ese mes.
+        retiros_antes = buscar_retiros_anterior(carpeta_antes, *periodo)
+        rutas["retiros_anterior"] = retiros_antes
+        if retiros_antes:
+            filas.append(_fila(
+                ID_FILA_RETIROS_ANTERIOR, retiros_antes.name, 1, "ok",
+                "reparte por medidor, en el SAE, la ventana 0 del mes anterior",
+                ruta=retiros_antes,
+            ))
+        else:
+            filas.append(_fila(
+                ID_FILA_RETIROS_ANTERIOR, nombre_retiros_anterior(*periodo), 1,
+                "pendiente",
+                "Traer: el parquet del Definitivo del mes anterior (01 PAGO "
+                "LATERAL POR MEDIDOR); lo pide el SAE",
                 ruta=carpeta_antes, es_carpeta=True,
             ))
 

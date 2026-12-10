@@ -74,8 +74,15 @@ CSV_SAE_PRORRATA = f"SAE_{AAMM}.csv"
 # suministrador con la prorrata del mes anterior, con Clave_Anio_Mes = AAMM
 # (mes de facturación). No se vuelven a prorratear: se suman tal cual a
 # los pagos prorrateados (PAGO_EMPRESAS_BESS) y a 9_Pagos_Retiros.
-# Si el archivo no existe (p. ej. 2610) se omite. Dejar en "" para omitirlo.
+# Son dos archivos:
+#   - ..._ventana_mes_anterior.csv: por cuarto, configuración y suministrador
+#     (va a pagos_prorrateados -> PAGO_EMPRESAS_BESS);
+#   - ..._ventana_mes_anterior_retiros.csv: por medidor, como PAGO_RETIRO
+#     (va a pago_retiro / 9_Pagos_Retiros).
+# Los dos salen del parquet de retiros del Definitivo del mes anterior.
+# Si no existen (p. ej. 2610) se omiten. Dejar en "" para omitirlos.
 CSV_SAE_MES_ANTERIOR = f"SAE_{AAMM}_ventana_mes_anterior.csv"
+CSV_SAE_MES_ANTERIOR_RETIROS = f"SAE_{AAMM}_ventana_mes_anterior_retiros.csv"
 
 # Pagos varios a prorratear. Puede contener varios Tipo_pago en el mismo archivo.
 # Ejemplo: si AAMM = "2605", lee "pagos_varios_2605.csv".
@@ -772,6 +779,7 @@ COORD_USECOLS  = env("COORD_USECOLS", "A:D")
 
 OUT_FILE       = env("OUT_FILE", "pago_retiro.parquet")
 CSV_SAE_MES_ANTERIOR = env("CSV_SAE_MES_ANTERIOR", "")
+CSV_SAE_MES_ANTERIOR_RETIROS = env("CSV_SAE_MES_ANTERIOR_RETIROS", "")
 OUT_PAGO_RETIROS_CSV = env("OUT_PAGO_RETIROS_CSV", "02 Salida/9_Pagos_Retiros_0000.csv")
 
 # =============================================================================
@@ -1259,13 +1267,12 @@ check_pago_preserved(df_agrupado, df_pagos_medidor_plaba, name="MERGE_COORD", co
 # 9.1) v11: SAE DE LA VENTANA DEL MES ANTERIOR (YA PRORRATEADO)
 #      - No pasa por la prorrata de retiros del mes: viene repartido por
 #        Suministrador desde Balance_BESS.
-#      - A PAGO_RETIRO / 9_Pagos_Retiros: una fila por Suministrador y
-#        Tipo_pago, Clave_Anio_Mes = AAMM, Retiro/clave = ETIQUETA_MES_ANTERIOR
-#        (sin detalle por medidor: la prorrata viene por suministrador).
+#      - A PAGO_RETIRO / 9_Pagos_Retiros: las filas por medidor del archivo
+#        ..._retiros.csv (Clave_Anio_Mes = AAMM), con empresa/RUT de
+#        coordinados.
 #      - A pagos_prorrateados: una fila por cuarto, configuración y
 #        suministrador (alimenta PAGO_EMPRESAS_BESS en el paso 02/03).
 # =============================================================================
-ETIQUETA_MES_ANTERIOR = "VENTANA_0_MES_ANTERIOR"
 df_sae_ant = None
 if str(CSV_SAE_MES_ANTERIOR).strip() == "":
     log("SAE mes anterior: omitido (sin archivo configurado).")
@@ -1302,21 +1309,49 @@ else:
             f"[{CSV_SAE_MES_ANTERIOR}] Suministradores sin match en {COORD_XLSX}: {faltan_sum}"
         )
 
-    # --- a PAGO_RETIRO / 9_Pagos_Retiros
-    ret_ant = (
-        df_sae_ant.groupby(["Suministrador", "Tipo_pago"], as_index=False)["Pago"].sum()
-        .rename(columns={"Pago": "pago"})
+    # --- a PAGO_RETIRO / 9_Pagos_Retiros: por medidor
+    if str(CSV_SAE_MES_ANTERIOR_RETIROS).strip() == "" or not Path(CSV_SAE_MES_ANTERIOR_RETIROS).exists():
+        raise FileNotFoundError(
+            f"Está {CSV_SAE_MES_ANTERIOR} pero no {CSV_SAE_MES_ANTERIOR_RETIROS} "
+            "(el mismo pago por medidor). Genere los dos con Balance_BESS."
+        )
+    ret_ant = pd.read_csv(CSV_SAE_MES_ANTERIOR_RETIROS, sep=",", encoding="utf-8-sig", low_memory=False)
+    ret_ant.columns = [str(c).strip() for c in ret_ant.columns]
+    require_cols(
+        set(ret_ant.columns),
+        ["Clave_Anio_Mes", "nombre_barra", "tension", "nombre_barra_cmg", "Suministrador",
+         "Retiro", "clave", "Tipo_pago", "Tipo_ret", "pago"],
+        CSV_SAE_MES_ANTERIOR_RETIROS,
     )
+    claves_ret = set(ret_ant["Clave_Anio_Mes"].astype(str).str.strip())
+    if claves_ret != {str(AAMM)}:
+        raise ValueError(
+            f"[{CSV_SAE_MES_ANTERIOR_RETIROS}] Clave_Anio_Mes debe ser {AAMM} y trae {sorted(claves_ret)}."
+        )
+    ret_ant["pago"] = pd.to_numeric(ret_ant["pago"], errors="coerce")
+    if ret_ant["pago"].isna().any():
+        raise ValueError(f"[{CSV_SAE_MES_ANTERIOR_RETIROS}] hay pago vacío o no numérico.")
+    ret_ant["Suministrador"] = ret_ant["Suministrador"].astype("string").str.strip()
+    faltan_sum = sorted(set(ret_ant["Suministrador"]) - set(df_coord["Suministrador"]))
+    if faltan_sum:
+        raise ValueError(
+            f"[{CSV_SAE_MES_ANTERIOR_RETIROS}] Suministradores sin match en {COORD_XLSX}: {faltan_sum}"
+        )
+    total_ret_ant = float(ret_ant["pago"].sum())
     clave_mes = df_pagos_medidor_plaba["Clave_Anio_Mes"]
     ret_ant["Clave_Anio_Mes"] = int(AAMM) if pd.api.types.is_numeric_dtype(clave_mes) else str(AAMM)
-    for col in ("nombre_barra", "tension", "nombre_barra_cmg", "Tipo_ret"):
-        ret_ant[col] = pd.NA
-    ret_ant["Retiro"] = ETIQUETA_MES_ANTERIOR
-    ret_ant["clave"] = ETIQUETA_MES_ANTERIOR
+    if pd.api.types.is_numeric_dtype(df_pagos_medidor_plaba["tension"]):
+        ret_ant["tension"] = pd.to_numeric(ret_ant["tension"], errors="coerce")
     ret_ant = pd.merge(ret_ant, df_coord, on="Suministrador", how="inner", validate="many_to_one")
     check_pago_preserved(
-        df_sae_ant.rename(columns={"Pago": "pago"}), ret_ant, name="SAE_MES_ANTERIOR_COORD", col="pago"
+        pd.DataFrame({"pago": [total_ret_ant]}), ret_ant, name="SAE_MES_ANTERIOR_COORD", col="pago"
     )
+    if abs(total_ret_ant - total_ant) > max(1.0, abs(total_ant)) * 1e-6:
+        log(
+            f"⚠️ SAE mes anterior: por medidor suma {total_ret_ant:,.6f} y por suministrador "
+            f"{total_ant:,.6f} (la Prorrata del parquet no suma 1 en algún cuarto)."
+        )
+    total_ant_ret = total_ret_ant
     antes_total = pago_sum(df_pagos_medidor_plaba)
     for col in ("Tipo_pago", "Tipo_ret"):
         df_pagos_medidor_plaba[col] = df_pagos_medidor_plaba[col].astype(object)
@@ -1324,12 +1359,22 @@ else:
         [df_pagos_medidor_plaba, ret_ant.reindex(columns=df_pagos_medidor_plaba.columns)],
         ignore_index=True,
     )
+    # Un medidor con BESS en el mes y en la ventana del mes anterior queda en
+    # UNA fila (la misma clave del mes): (clave, Suministrador, Tipo_pago) único.
+    orden_cols = list(df_pagos_medidor_plaba.columns)
+    llaves = [c for c in orden_cols if c != "pago"]
+    df_pagos_medidor_plaba = (
+        df_pagos_medidor_plaba.groupby(llaves, as_index=False, dropna=False, sort=False)["pago"].sum()
+    )[orden_cols]
+    check_unique_triplet_if_clave_repeats(
+        df_pagos_medidor_plaba, "PAGO_RETIRO + MES ANTERIOR", "clave", "Suministrador", "Tipo_pago"
+    )
     despues_total = pago_sum(df_pagos_medidor_plaba)
     log(
         f"✅ PAGO_RETIRO + mes anterior | filas+={len(ret_ant):,} | "
-        f"pago_total {antes_total:,.6f} -> {despues_total:,.6f} (+{total_ant:,.6f})"
+        f"pago_total {antes_total:,.6f} -> {despues_total:,.6f} (+{total_ant_ret:,.6f})"
     )
-    if abs(despues_total - antes_total - total_ant) > max(1.0, abs(total_ant)) * 1e-9:
+    if abs(despues_total - antes_total - total_ant_ret) > max(1.0, abs(total_ant_ret)) * 1e-9:
         raise ValueError("[SAE_MES_ANTERIOR] El total de PAGO_RETIRO no cuadra al sumar el mes anterior.")
 
 # =============================================================================
@@ -2328,6 +2373,7 @@ def build_steps():
         "OUT_PAGO_RETIROS_CSV": OUT_PAGO_RETIROS_CSV,
         "OUT_PRORR": OUT_PRORRATA,
         "CSV_SAE_MES_ANTERIOR": CSV_SAE_MES_ANTERIOR,
+        "CSV_SAE_MES_ANTERIOR_RETIROS": CSV_SAE_MES_ANTERIOR_RETIROS,
     }
 
     env_02 = {

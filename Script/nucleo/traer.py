@@ -507,3 +507,72 @@ def traer_11_anterior(carpeta_base, aamm, origen, registrar=print, progreso=None
         progreso(100)
     registrar(f"Listo: {destino}")
     return destino
+
+
+def traer_retiros_anterior(carpeta_base, aamm, origen=None, registrar=print, progreso=None):
+    """
+    Copia el parquet de retiros y prorrata por medidor del mes anterior (el
+    del Definitivo) a <BESS>/Mes anterior/retiros_y_prorrata_por_medidor_<AAMM
+    anterior>.parquet. 'origen' es el archivo o su carpeta; sin origen, la
+    carpeta del parametro CARPETA_PAGO_LATERAL_MEDIDOR. Revisa que su
+    Clave_Anio_Mes sea la del mes anterior. Devuelve la ruta copiada.
+    """
+
+    import shutil
+
+    from .parametros import NOMBRE_RETIROS_PARQUET
+    from .rutas import (
+        carpeta_pago_lateral, mes_anterior, nombre_retiros_anterior,
+        periodo_desde_aamm,
+    )
+    from .ventana_anterior import claves_mes_retiros
+
+    aamm = validar_aamm(aamm)
+    anio, mes = periodo_desde_aamm(aamm)
+    anio_a, mes_a = mes_anterior(anio, mes)
+    aamm_a = f"{anio_a % 100:02d}{mes_a:02d}"
+    rutas = resolver_rutas(carpeta_base, aamm)
+
+    origen = Path(origen) if origen else carpeta_pago_lateral(anio, mes)
+    if origen.is_dir():
+        candidatos = [
+            a for a in origen.iterdir()
+            if a.is_file() and a.suffix.lower() == ".parquet"
+            and NOMBRE_RETIROS_PARQUET.replace("_", "") in a.stem.lower().replace("_", "").replace(" ", "")
+        ]
+        if not candidatos:
+            raise ErrorEntrada(
+                f"No hay un {NOMBRE_RETIROS_PARQUET}*.parquet en {origen}."
+            )
+        archivo = max(candidatos, key=lambda a: a.stat().st_mtime)
+    else:
+        archivo = origen
+    if not archivo.is_file():
+        raise ErrorEntrada(f"No se encontro {archivo}.")
+
+    registrar(f"Revisando el mes de {archivo.name}...")
+    try:
+        claves = claves_mes_retiros(archivo)
+    except ErrorEntrada:
+        raise
+    except Exception as error:  # noqa: BLE001
+        raise ErrorEntrada(f"No se pudo leer {archivo.name}: {error}") from error
+    if claves != {aamm_a}:
+        raise ErrorEntrada(
+            f"{archivo.name} no es de {aamm_a}: su Clave_Anio_Mes trae {sorted(claves)}."
+        )
+    if progreso:
+        progreso(30)
+
+    destino_dir = rutas["mes_anterior_dir"]
+    destino_dir.mkdir(parents=True, exist_ok=True)
+    destino = destino_dir / nombre_retiros_anterior(anio, mes)
+    registrar(f"Copiando {archivo} a {destino}...")
+    try:
+        shutil.copy2(archivo, destino)
+    except OSError as error:
+        raise ErrorEntrada(f"No se pudo copiar {archivo.name}: {error}") from error
+    if progreso:
+        progreso(100)
+    registrar(f"Listo: {destino}")
+    return destino
