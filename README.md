@@ -75,6 +75,10 @@ una funciona sola, guardada en cualquier carpeta):
   ventana), la guarda en `__config__/puntos_prmte.json` y busca por nombre
   aproximado (`GET /medidas-v2/measurement-point/all`, todas sus páginas).
   Muestra subestación, tensión, región y coordinado de cada punto.
+  Aparte, "Datos del punto elegido en un mes": con una clave AAMM consulta
+  la API de medidas (canal 1 y 3) y dice si el punto tiene datos, cuántos
+  cuartos, la energía de cada canal, el flujo (qué canal predomina y el
+  neto), la energía por día, y guarda los cuartos en un CSV.
 
 ```bash
 python Herramientas/Buscar_Barras_CMg.py

@@ -18,6 +18,12 @@ programa. Solo necesita Python con 'requests'.
   2. Se escribe el nombre aproximado ('arena 220', 'tocopila') y la
      lista se filtra mientras se escribe. Doble clic copia el id exacto.
 
+  4. 'Datos del mes' (aparte, opcional): con un punto elegido y una
+     clave AAMM, pregunta a la API de medidas (canal 1 y 3) y muestra
+     si tiene datos, cuantos cuartos, la energia de cada canal, el
+     flujo (que canal predomina y el neto), por dia, y deja guardar los
+     cuartos en un CSV.
+
 El token se toma de __config__/tks.json ("coordinador" -> "prmte") si
 esta; si no, se pega en la ventana.
 
@@ -294,6 +300,214 @@ def unir_encontrados(puntos, encontrados):
 
 
 # ------------------------------------------------------------
+# Los datos de un punto en un mes (opcion aparte)
+# ------------------------------------------------------------
+
+def periodo_desde_aamm(aamm):
+    """'2611' -> '202611'. Error si no es una clave AAMM valida."""
+
+    aamm = str(aamm or "").strip()
+    if not re.fullmatch(r"\d{4}", aamm) or not 1 <= int(aamm[2:]) <= 12:
+        raise ValueError(f"'{aamm}' no es una clave AAMM (ej. 2611 = noviembre 2026).")
+    return f"20{aamm}"
+
+
+def cuartos_del_mes(periodo):
+    import calendar
+
+    return calendar.monthrange(int(periodo[:4]), int(periodo[4:]))[1] * 96
+
+
+def _numero(valor):
+    """Los canales vienen como texto: a numero (vacio = None)."""
+
+    texto = str(valor if valor is not None else "").strip().replace(",", ".")
+    if texto.lower() in ("", "none", "null", "nan"):
+        return None
+    try:
+        return float(texto)
+    except ValueError:
+        return None
+
+
+def _es_principal(valor):
+    return valor is True or str(valor).strip().lower() in ("true", "1", "si", "sí")
+
+
+def consultar_datos(token, ident, aamm, get=None):
+    """
+    Lo que la API de medidas tiene del punto 'ident' en el mes 'aamm',
+    canal 1 y 3 (los de la descarga). Una llamada por canal y de cada
+    una se toma solo ese canal, igual que la descarga. La energia se
+    suma solo de las filas principales, igual que el balance.
+
+    Devuelve un dict con la cabecera de la API (coordinado, subestacion,
+    medidores, ultima lectura, canales), y por canal: filas, cuartos con
+    valor, vacios, energia, maximo, minimo, primer y ultimo intervalo;
+    por dia (segun la fecha de 'dateRange') la energia de cada canal; y
+    las filas para el CSV.
+    """
+
+    if get is None:
+        import requests
+
+        def get(*a, **k):
+            return requests.get(*a, **k)
+
+    ident = str(ident or "").strip()
+    if not ident:
+        raise ValueError("Elige un punto en la lista o escribe su id exacto.")
+    periodo = periodo_desde_aamm(aamm)
+    salida = {
+        "punto": ident, "aamm": str(aamm).strip(), "periodo": periodo,
+        "esperados": cuartos_del_mes(periodo), "cabecera": {}, "canales": {},
+        "por_dia": {}, "filas": {}, "errores": [],
+    }
+    for canal in CANALES:
+        try:
+            r = get(URL_MEDIDAS, timeout=TIMEOUT,
+                    params={"channelId": canal, "measurePointId": ident,
+                            "period": f"{periodo}010000", "user_key": token},
+                    headers={"accept": "application/json"})
+        except Exception as error:  # noqa: BLE001 - se informa
+            salida["errores"].append(f"canal {canal}: {error}")
+            continue
+        if r.status_code != 200:
+            salida["errores"].append(f"canal {canal}: HTTP {r.status_code} {r.text[:200]}")
+            continue
+        try:
+            datos = r.json()
+        except ValueError:
+            salida["errores"].append(f"canal {canal}: la respuesta no es JSON")
+            continue
+        registro = datos[0] if isinstance(datos, list) and datos else None
+        if not isinstance(registro, dict):
+            salida["errores"].append(f"canal {canal}: respuesta vacia")
+            continue
+
+        if not salida["cabecera"]:
+            salida["cabecera"] = {
+                "Coordinado": registro.get("coordinatorId", ""),
+                "Subestación": registro.get("subStation", ""),
+                "Periodo (API)": registro.get("period", ""),
+                "Última lectura": registro.get("lastReadingDate", ""),
+                "Medidor(es)": ", ".join(
+                    str(m.get("name", "")) + (" (principal)" if _es_principal(m.get("principal")) else "")
+                    for m in (registro.get("measurer") or []) if isinstance(m, dict)
+                ),
+            }
+        del_canal = next((c for c in (registro.get("channel") or [])
+                          if isinstance(c, dict) and str(c.get("channelId")) == str(canal)), {})
+        filas = [m for m in (registro.get("measurement") or []) if isinstance(m, dict)]
+        valores, principales = [], 0
+        for m in filas:
+            principal = _es_principal(m.get("principal"))
+            principales += principal
+            valor = _numero(m.get(f"channel{canal}"))
+            fecha = str(m.get("dateRange") or "")
+            clave = (fecha, principal)
+            salida["filas"].setdefault(clave, {"utc": m.get("utcRange", "")})[canal] = valor
+            if principal and valor is not None:
+                valores.append((fecha, valor))
+                dia = fecha[:10]
+                por_dia = salida["por_dia"].setdefault(dia, {})
+                por_dia[canal] = por_dia.get(canal, 0.0) + valor
+        fechas = sorted(str(m.get("dateRange") or "") for m in filas if m.get("dateRange"))
+        salida["canales"][canal] = {
+            "slug": del_canal.get("slug", ""),
+            "descripcion": del_canal.get("description", ""),
+            "filas": len(filas),
+            "principales": principales,
+            "con_valor": len(valores),
+            "energia": sum(v for _, v in valores),
+            "maximo": max((v for _, v in valores), default=None),
+            "minimo": min((v for _, v in valores), default=None),
+            "desde": fechas[0] if fechas else "",
+            "hasta": fechas[-1] if fechas else "",
+        }
+    return salida
+
+
+def _nombre_canal(datos, canal):
+    c = datos["canales"].get(canal, {})
+    return f"canal {canal}" + (f" ({c['slug']})" if c.get("slug") else "")
+
+
+def _f(valor, decimales=3):
+    if valor is None:
+        return "-"
+    return f"{valor:,.{decimales}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def resumen_datos(datos):
+    """El texto que se muestra (y se copia) de consultar_datos()."""
+
+    lineas = [f"Punto {datos['punto']} — {datos['aamm']} (periodo {datos['periodo']})"]
+    con_datos = {c: d for c, d in datos["canales"].items() if d["con_valor"]}
+    if not con_datos:
+        lineas.append("SIN DATOS: la API no trae medidas de este punto en ese mes.")
+    for k, v in datos["cabecera"].items():
+        if str(v).strip():
+            lineas.append(f"  {k}: {v}")
+    lineas.append(f"  Cuartos del mes: {datos['esperados']:,}".replace(",", "."))
+    for canal, d in sorted(datos["canales"].items()):
+        lineas.append("")
+        lineas.append(f"{_nombre_canal(datos, canal).capitalize()}"
+                      + (f" — {d['descripcion']}" if d["descripcion"] else ""))
+        if not d["filas"]:
+            lineas.append("  sin filas")
+            continue
+        faltan = datos["esperados"] - d["con_valor"]
+        lineas += [
+            f"  Filas: {d['filas']:,} ({d['principales']:,} principales)".replace(",", "."),
+            f"  Cuartos con valor (principales): {d['con_valor']:,}".replace(",", ".")
+            + (f" — faltan {faltan:,} para el mes completo".replace(",", ".") if faltan > 0
+               else f" — {-faltan:,} más que los cuartos del mes".replace(",", ".") if faltan < 0
+               else " — mes completo"),
+            f"  Desde {d['desde']} hasta {d['hasta']}",
+            f"  Energía: {_f(d['energia'])}  (máx. por cuarto {_f(d['maximo'])}, mín. {_f(d['minimo'])})",
+        ]
+    if len(con_datos) == 2:
+        (c1, d1), (c3, d3) = sorted(con_datos.items())
+        total = d1["energia"] + d3["energia"]
+        lineas.append("")
+        lineas.append("Flujo")
+        if total:
+            mayor = c1 if d1["energia"] >= d3["energia"] else c3
+            lineas.append(f"  Predomina {_nombre_canal(datos, mayor)}: "
+                          f"{_f(100 * con_datos[mayor]['energia'] / total, 1)} % de la energía de los dos canales")
+        lineas.append(f"  Neto {_nombre_canal(datos, c1)} − {_nombre_canal(datos, c3)}: "
+                      f"{_f(d1['energia'] - d3['energia'])}")
+        lineas.append("  (desde el punto de vista del medidor; el signo en el balance lo da el Flujo de la homologación)")
+    elif len(con_datos) == 1:
+        canal = next(iter(con_datos))
+        lineas.append("")
+        lineas.append(f"Flujo: solo {_nombre_canal(datos, canal)} trae valores.")
+    if datos["errores"]:
+        lineas.append("")
+        lineas.append("Lo que respondió la API:")
+        lineas += [f"  {e}" for e in datos["errores"]]
+    return "\n".join(lineas)
+
+
+def guardar_csv_datos(datos, ruta):
+    """Los cuartos de consultar_datos() en un CSV (; y coma decimal, para Excel)."""
+
+    import csv
+
+    canales = sorted(datos["canales"])
+    with open(ruta, "w", encoding="utf-8-sig", newline="") as archivo:
+        w = csv.writer(archivo, delimiter=";")
+        w.writerow(["Punto", "dateRange", "utcRange", "principal"]
+                   + [_nombre_canal(datos, c) for c in canales])
+        for (fecha, principal), fila in sorted(datos["filas"].items()):
+            w.writerow([datos["punto"], fecha, fila.get("utc", ""),
+                        "si" if principal else "no"]
+                       + ["" if fila.get(c) is None else str(fila[c]).replace(".", ",")
+                          for c in canales])
+
+
+# ------------------------------------------------------------
 # La busqueda
 # ------------------------------------------------------------
 
@@ -399,7 +613,7 @@ def main():
 
     root = tk.Tk()
     root.title("Buscar puntos de medida PRMTE")
-    root.geometry("1000x580")
+    root.geometry("1000x640")
 
     estado = {"puntos": [], "encontrados": [], "fecha": "", "origen": ""}
     var_token = tk.StringVar(value=token_guardado())
@@ -423,6 +637,20 @@ def main():
     entrada.pack(side="left", fill="x", expand=True)
     tk.Label(medio, text="ej. arena 220, tocopilla", fg="#444444",
              font=("Segoe UI", 8)).pack(side="left", padx=8)
+
+    # Opcion aparte: los datos del punto elegido en un mes.
+    var_aamm = tk.StringVar(value=mes_anterior()[2:])
+    datos_mes = tk.LabelFrame(root, text="Datos del punto elegido en un mes (opcional)",
+                              padx=10, pady=6)
+    datos_mes.pack(side="bottom", fill="x", padx=14, pady=(0, 10))
+    tk.Label(datos_mes, text="Clave AAMM:").pack(side="left")
+    tk.Entry(datos_mes, textvariable=var_aamm, width=6,
+             font=("Consolas", 11, "bold")).pack(side="left", padx=6)
+    boton_datos = tk.Button(datos_mes, text="Consultar datos", bg="#2d7a2d", fg="white",
+                            font=("Segoe UI", 9, "bold"))
+    boton_datos.pack(side="left", padx=6)
+    tk.Label(datos_mes, text="(el punto seleccionado en la lista, o el id exacto escrito arriba)",
+             fg="#444444", font=("Segoe UI", 8)).pack(side="left", padx=4)
 
     marco = tk.Frame(root)
     marco.pack(fill="both", expand=True, padx=14, pady=4)
@@ -548,6 +776,112 @@ def main():
             mostrar()
         var_info.set(mensaje)
 
+    def punto_elegido():
+        sel = tabla.selection()
+        if sel:
+            return tabla.item(sel[0], "values")[0]
+        return var_texto.get().strip()
+
+    def consultar():
+        token = var_token.get().strip()
+        ident = punto_elegido()
+        aamm = var_aamm.get().strip()
+        if not token:
+            messagebox.showwarning("Falta el token", "Pega el token PRMTE.")
+            return
+        if not ident:
+            messagebox.showwarning("Falta el punto", "Busca el punto y selecciónalo en la lista.")
+            return
+        try:
+            periodo_desde_aamm(aamm)
+        except ValueError as error:
+            messagebox.showwarning("Clave AAMM", str(error))
+            return
+        boton_datos.config(state="disabled")
+        var_info.set(f"Consultando los datos de '{ident}' en {aamm}...")
+
+        def trabajo():
+            try:
+                datos, error = consultar_datos(token, ident, aamm), None
+            except Exception as e:  # noqa: BLE001 - se muestra
+                datos, error = None, e
+            root.after(0, consultado, datos, error)
+
+        threading.Thread(target=trabajo, daemon=True).start()
+
+    def consultado(datos, error):
+        boton_datos.config(state="normal")
+        if error is not None:
+            var_info.set("No se pudieron consultar los datos.")
+            mostrar_error("Datos del punto", str(error))
+            return
+        var_info.set(f"Datos de '{datos['punto']}' en {datos['aamm']}: ver la ventana.")
+        ventana_datos(datos)
+
+    def ventana_datos(datos):
+        from tkinter import filedialog
+
+        v = tk.Toplevel(root)
+        v.title(f"{datos['punto']} — {datos['aamm']}")
+        v.geometry("820x620")
+        texto = resumen_datos(datos)
+        caja = tk.Text(v, wrap="word", height=18, font=("Consolas", 9))
+        caja.insert("1.0", texto)
+        caja.config(state="disabled")
+        caja.pack(fill="x", padx=10, pady=(10, 4))
+
+        canales = sorted(datos["canales"])
+        cols = ["dia"] + [f"c{c}" for c in canales] + (["neto"] if len(canales) == 2 else [])
+        tk.Label(v, text="Energía por día (filas principales, según la fecha de dateRange)",
+                 anchor="w").pack(fill="x", padx=10)
+        marco_dias = tk.Frame(v)
+        marco_dias.pack(fill="both", expand=True, padx=10, pady=4)
+        dias = ttk.Treeview(marco_dias, columns=cols, show="headings")
+        dias.heading("dia", text="Día")
+        dias.column("dia", width=110, anchor="w")
+        for c in canales:
+            dias.heading(f"c{c}", text=_nombre_canal(datos, c))
+            dias.column(f"c{c}", width=180, anchor="e")
+        if "neto" in cols:
+            dias.heading("neto", text=f"Neto c{canales[0]} − c{canales[1]}")
+            dias.column("neto", width=180, anchor="e")
+        for dia, por in sorted(datos["por_dia"].items()):
+            fila = [dia] + [_f(por.get(c)) for c in canales]
+            if "neto" in cols:
+                fila.append(_f(por.get(canales[0], 0.0) - por.get(canales[1], 0.0)))
+            dias.insert("", "end", values=fila)
+        sb2 = ttk.Scrollbar(marco_dias, orient="vertical", command=dias.yview)
+        dias.configure(yscrollcommand=sb2.set)
+        sb2.pack(side="right", fill="y")
+        dias.pack(side="left", fill="both", expand=True)
+
+        botones = tk.Frame(v)
+        botones.pack(fill="x", padx=10, pady=(4, 10))
+        aviso = tk.Label(botones, text="", fg="#2d7a2d")
+
+        def copiar_resumen():
+            v.clipboard_clear()
+            v.clipboard_append(texto)
+            aviso.config(text="Resumen copiado.")
+
+        def guardar():
+            ruta = filedialog.asksaveasfilename(
+                parent=v, defaultextension=".csv", filetypes=[("CSV", "*.csv")],
+                initialfile=f"medidas_{datos['punto']}_{datos['aamm']}.csv")
+            if not ruta:
+                return
+            try:
+                guardar_csv_datos(datos, ruta)
+                aviso.config(text=f"Guardado: {ruta}")
+            except OSError as error:
+                mostrar_error("Guardar CSV", str(error), parent=v)
+
+        tk.Button(botones, text="Cerrar", width=12, command=v.destroy).pack(side="right")
+        tk.Button(botones, text="Guardar cuartos (CSV)", command=guardar,
+                  state="normal" if datos["filas"] else "disabled").pack(side="right", padx=6)
+        tk.Button(botones, text="Copiar resumen", command=copiar_resumen).pack(side="right")
+        aviso.pack(side="left")
+
     # La lista guardada de la vez anterior: se busca sin conectarse.
     try:
         guardada = json.loads(ruta_lista().read_text(encoding="utf-8"))
@@ -562,6 +896,7 @@ def main():
     boton_bajar.config(command=actualizar)
     boton_comprobar.config(command=comprobar)
     boton_copiar.config(command=copiar)
+    boton_datos.config(command=consultar)
     tabla.bind("<Double-1>", copiar)
     entrada.bind("<Return>", copiar)
     var_texto.trace_add("write", mostrar)
