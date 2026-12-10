@@ -305,7 +305,14 @@ def resumen_por_central(ruta_planilla, registrar=print):
             for c, v in _por_central(ecostos, "Configuracion", "Carga kWh").items()
         }
         datos[C_CMG] = _por_central(ecostos, "Configuracion", "CMg", "mean")
-        adj = _por_central(ecostos, "Configuracion", "Adj SSCC")
+        # Sin las filas del mes anterior de la ventana 0 (Bloque horario
+        # <= 0): su Adj SSCC es de las Subastas de ese mes, no de las de
+        # este, y la comparacion con "Horas adjudicadas" no cuadraria.
+        bloque = _col(ecostos, "Bloque horario")
+        del_mes = ecostos if bloque is None else ecostos[
+            ~(pd.to_numeric(bloque, errors="coerce") <= 0).to_numpy()
+        ]
+        adj = _por_central(del_mes, "Configuracion", "Adj SSCC")
         # Adj SSCC va por cuarto de hora: 4 cuartos = 1 hora.
         datos[C_HORAS_ADJ] = {c: v / 4 for c, v in adj.items()}
     elif medidores is not None and _col(medidores, "Gen_Unidad") is not None:
