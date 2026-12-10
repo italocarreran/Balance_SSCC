@@ -7671,3 +7671,12 @@ con un aviso en el log. Se aplica al leer las hojas en `generar_csv_sae` y
 en `generar_pagos_bess` (antes del reparto y de la prorrata del mes
 anterior). Se quitó `revisar_sin_cero`. Test: el CSV SAE y el de la prorrata
 del mes anterior salen idénticos desde hojas de antes y de ahora.
+
+## 2026-12-10 (9) — CSV SAE ordenado de -60 en adelante
+
+`construir_csv_sae` ordenaba por `f"{bloque:06d}|..."` (texto, como la
+macro): con negativos "-00001" queda antes que "-00060", y el mes anterior
+salía de -1 a -60. Ahora ordena por bloque como número y, dentro del bloque,
+por configuración como antes: -60, -59, …, -1, 1, 2, … Los bloques positivos
+quedan en el mismo orden que antes. El CSV de la prorrata del mes anterior ya
+iba ordenado por número.

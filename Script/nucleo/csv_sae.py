@@ -179,9 +179,12 @@ def construir_csv_sae(df_ecostos, df_re545, aamm):
     _acumular(df_ecostos, HOJA_CALCULO_ECOSTOS, anio, datos, verificaciones, mes_caso)
     _acumular(df_re545, HOJA_CALCULO_RE545, anio, datos, verificaciones, mes_caso)
 
+    # Por bloque como numero (como texto, "-00001" quedaba antes que
+    # "-00060": el mes anterior salia de -1 a -60), y dentro del bloque por
+    # configuracion como la macro.
     claves = sorted(
         datos,
-        key=lambda c: f"{c[0]:06d}|{c[1]}|{TIPO_PAGO_SALIDA}".casefold(),
+        key=lambda c: (c[0], f"{c[1]}|{TIPO_PAGO_SALIDA}".casefold()),
     )
     lineas = [ENCABEZADO_CSV]
     totales = {}
