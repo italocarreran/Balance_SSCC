@@ -7740,3 +7740,32 @@ usuario).
   carpetas de antes de BESS/CRA, que no tienen `Mes anterior/`.
   Actualizar_desde_GitHub no cambia. Todas compilan. Las ventanas no se
   pudieron abrir aquí porque el contenedor no tiene tkinter.
+
+## 2026-12-14 (2) — Prorrateo v11: claves duplicadas en la 9 (check del triplete)
+
+Error real del usuario en noviembre: `[CHECK DF_AGRUPADO] El triplete
+(clave,Suministrador,Tipo_pago) NO es único`, con muchas claves BESS
+repetidas dos veces. La 9 agrupa por clave, Suministrador, Tipo_pago y
+también por los datos descriptivos del retiro (nombre_barra, tension,
+nombre_barra_cmg, Retiro, Tipo). Un medidor que está en la ventana del mes
+anterior y en el mes salía en dos filas si esos datos no eran idénticos en
+los dos parquet. Se reprodujo el mismo error con tres causas posibles:
+- un Tipo distinto entre los dos meses (L vs L_D);
+- espacios: el v11 recortaba los textos del CSV y el parquet no;
+- la columna escrita `tipo` en un parquet y `Tipo` en el otro: el v11 la
+  buscaba distinguiendo mayúsculas y la dejaba vacía.
+
+Con los datos del usuario no se sabe cuál de las tres fue. Cambios en la
+sección 2.1 del v11:
+- las columnas del CSV se buscan sin distinguir mayúsculas, y `clave` sirve
+  para `medidor` (y al revés);
+- los textos van tal cual, sin recortar;
+- un medidor del mes anterior que también está en el mes (misma clave y
+  Suministrador) toma los datos descriptivos del mes. La prorrata y el pago
+  no cambian. El log dice cuántos medidores hay, cuántos están en los dos
+  meses y cuáles tenían datos distintos (columna: mes anterior -> mes).
+
+E2E con cinco variantes (normal, tipo en minúscula, espacios, Tipo distinto,
+`medidor` en vez de `clave`): las cinco corren, mismo total (729.362), cero
+tripletes duplicados, todo con clave 2611, y la clave que está en los dos
+meses suma los dos pagos en una sola fila.
