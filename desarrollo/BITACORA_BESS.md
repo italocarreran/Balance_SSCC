@@ -7769,3 +7769,14 @@ E2E con cinco variantes (normal, tipo en minúscula, espacios, Tipo distinto,
 `medidor` en vez de `clave`): las cinco corren, mismo total (729.362), cero
 tripletes duplicados, todo con clave 2611, y la clave que está en los dos
 meses suma los dos pagos en una sola fila.
+
+## 2026-12-14 (3) — Prorrateo v11: sin el aviso de "múltiples meses" por la ventana del mes anterior
+
+Con el SAE de noviembre aparecía "Se detectaron múltiples meses en
+FECHA_HORA: ['2026-11', '2026-10']", porque los pagos de la ventana 0 traen
+su fecha real (31-10). Era inofensivo: ese mes solo se usa para el nombre
+del archivo del paso 03 y gana el más frecuente. Pedido del usuario:
+omitirlo en ese caso. `infer_aamm_from_fecha_hora` ya no cuenta las filas
+con Bloque_15min < 0, así que el aviso solo sale si de verdad se mezclan
+meses en los bloques del mes. E2E: sin el aviso, AAMM inferido 2611 y los
+mismos archivos de salida.

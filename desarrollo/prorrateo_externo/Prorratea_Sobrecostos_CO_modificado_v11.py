@@ -1836,6 +1836,12 @@ def infer_aamm_from_fecha_hora(df: pd.DataFrame, col="FECHA_HORA") -> str:
     Si hay más de un mes, elige el más frecuente y lo informa por log.
     """
     require_cols(df, [col], "df_pagos_prorrateados")
+    # v11: los pagos de la ventana 0 del mes anterior (Bloque_15min < 0)
+    # traen su fecha real (ej. 31-10 en noviembre): no cuentan para el mes
+    # ni para el aviso de "múltiples meses".
+    if "Bloque_15min" in df.columns:
+        bloque = pd.to_numeric(df["Bloque_15min"], errors="coerce")
+        df = df.loc[~bloque.lt(0).fillna(False)]
     dt = parsear_fechas_pagos(df[col])
     dt = dt.dropna()
     if dt.empty:
