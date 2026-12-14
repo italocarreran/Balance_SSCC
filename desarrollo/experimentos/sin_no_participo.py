@@ -23,7 +23,7 @@ Como se mide (con el motor real del programa, no una estimacion):
      Calculo RE545 y COMPENSACION_CENTRAL). Recalcular tambien la BASE
      separa el efecto del escenario de los cambios del programa desde que
      se genero la planilla.
-  4. Se comparan con Comparar_Meses (responsables en pesos): el reporte
+  4. Se comparan con Comparar_meses_BESS (responsables en pesos): el reporte
      queda en <carpeta de trabajo>/Comparacion_sin_no_participo.xlsx.
 
 La FMA (y su vector de participacion CSF) no se toca: sale de las salidas

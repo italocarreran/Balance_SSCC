@@ -14,7 +14,7 @@ Script: `desarrollo/experimentos/sin_no_participo.py`.
 Dos copias de 11_PAGOS_BESS_2610 recalculadas con el código actual (Calculo E
 Costos, Calculo RE545, COMPENSACION_CENTRAL): la base tal cual y el escenario
 con FD = 0 en las horas "No participó" de la hoja FD. Se comparan con
-Comparar_Meses (responsables en pesos). La FMA no se toca.
+Comparar_meses_BESS (responsables en pesos). La FMA no se toca.
 
 Los dos cálculos usan el FD distinto:
 - **E Costos**: por dirección (columnas CPF(+), CPF(−), CSF(+), CSF(−)).
