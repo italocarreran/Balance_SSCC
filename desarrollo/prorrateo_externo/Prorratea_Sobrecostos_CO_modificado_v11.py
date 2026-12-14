@@ -997,22 +997,104 @@ if HAY_PRORRATA_ANTERIOR:
         )
 
     # Tipos del parquet del mes: el CSV se lee como texto y se convierte a ellos.
+    # Las columnas se buscan sin mayúsculas/minúsculas ("Tipo" o "tipo") y
+    # "clave" sirve para "medidor" (y al revés). Los textos van tal cual,
+    # sin recortar espacios: tienen que quedar iguales a los del parquet.
     ret_schema = con.execute(f"DESCRIBE SELECT * FROM read_parquet('{RET_PARQUET}')").fetchdf()
     tipos = dict(zip(ret_schema["column_name"], ret_schema["column_type"]))
+    por_nombre = {c.lower(): c for c in cols_ant}
+
+    def _q(nombre):
+        return '"' + str(nombre).replace('"', '""') + '"'
+
+    def _columna_csv(col):
+        otras = {"clave": ("medidor",), "medidor": ("clave",)}.get(col.lower(), ())
+        for candidata in (col, *otras):
+            if candidata.lower() in por_nombre:
+                return por_nombre[candidata.lower()]
+        return None
+
     partes = []
     for col, tipo in tipos.items():
-        q = '"' + col.replace('"', '""') + '"'
+        origen = _columna_csv(col)
         if col == "Clave_Anio_Mes":
-            partes.append(f"CAST('{AAMM}' AS {tipo}) AS {q}")
-        elif col in cols_ant:
-            partes.append(f"TRY_CAST(NULLIF(trim({q}), '') AS {tipo}) AS {q}")
+            partes.append(f"CAST('{AAMM}' AS {tipo}) AS {_q(col)}")
+        elif origen is None:
+            partes.append(f"CAST(NULL AS {tipo}) AS {_q(col)}")
+        elif str(tipo).upper().startswith("VARCHAR"):
+            partes.append(f"CAST(NULLIF({_q(origen)}, '') AS {tipo}) AS {_q(col)}")
         else:
-            partes.append(f"CAST(NULL AS {tipo}) AS {q}")
+            partes.append(f"TRY_CAST(NULLIF(trim({_q(origen)}), '') AS {tipo}) AS {_q(col)}")
+    con.execute(f"""
+    CREATE OR REPLACE TEMP VIEW ret_ant AS
+    SELECT {", ".join(partes)} FROM ret_mes_anterior_csv
+    """)
+
+    # Un medidor del mes anterior que también está en el mes (misma clave y
+    # Suministrador) va con los datos descriptivos del mes (barra, tensión,
+    # Retiro, Tipo): si no, por una diferencia de escritura entre los dos
+    # parquet (un espacio, L vs L_D) sale en dos filas de la 9 y se cae el
+    # check del triplete (clave, Suministrador, Tipo_pago). La prorrata y el
+    # pago no cambian. Las diferencias se informan en el log.
+    llave = next((c for c in ("clave", "medidor") if c in tipos), None)
+    atributos = [c for c in ("nombre_barra", "tension", "nombre_barra_cmg", "Retiro", "Tipo", "tipo")
+                 if c in tipos]
+    if llave and "Suministrador" in tipos and atributos:
+        ql = _q(llave)
+        con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE atrib_mes AS
+        SELECT r.{ql} AS _llave, r.Suministrador AS _sum,
+               {", ".join(f"ANY_VALUE(r.{_q(c)}) AS {_q(c)}" for c in atributos)}
+        FROM read_parquet('{RET_PARQUET}') r
+        SEMI JOIN (SELECT DISTINCT {ql}, Suministrador FROM ret_ant) k
+          ON r.{ql} = k.{ql} AND r.Suministrador = k.Suministrador
+        GROUP BY 1, 2
+        """)
+        n_pares, n_en_mes = con.execute(f"""
+        SELECT COUNT(*), COUNT(m._llave)
+        FROM (SELECT DISTINCT {ql}, Suministrador FROM ret_ant) a
+        LEFT JOIN atrib_mes m ON a.{ql} = m._llave AND a.Suministrador = m._sum
+        """).fetchone()
+        distinto = " OR ".join(f"a.{_q(c)} IS DISTINCT FROM m.{_q(c)}" for c in atributos)
+        difs = con.execute(f"""
+        SELECT DISTINCT a.{ql} AS clave, a.Suministrador,
+               {", ".join(f"a.{_q(c)} AS {_q(c + ' mes anterior')}, m.{_q(c)} AS {_q(c + ' mes')}" for c in atributos)}
+        FROM ret_ant a JOIN atrib_mes m ON a.{ql} = m._llave AND a.Suministrador = m._sum
+        WHERE {distinto}
+        ORDER BY 1, 2
+        """).fetchdf()
+        log(
+            f"Prorrata mes anterior: {n_pares:,} medidor(es) (clave + Suministrador); "
+            f"{n_en_mes:,} también están en {RET_PARQUET} y van con sus datos de ese mes; "
+            f"{n_pares - n_en_mes:,} solo del mes anterior, con los suyos."
+        )
+        if len(difs):
+            log(f"Prorrata mes anterior: {len(difs):,} medidor(es) con datos descriptivos distintos "
+                f"entre los dos meses (se usan los del mes). Ejemplos:")
+            for fila in difs.head(15).to_dict("records"):
+                cambios = "; ".join(
+                    f"{c}: {fila[c + ' mes anterior']!r} -> {fila[c + ' mes']!r}"
+                    for c in atributos
+                    if not (pd.isna(fila[c + ' mes anterior']) and pd.isna(fila[c + ' mes']))
+                    and fila[c + ' mes anterior'] != fila[c + ' mes']
+                )
+                log(f"    {fila['clave']} / {fila['Suministrador']}: {cambios}")
+        reemplazo = ", ".join(
+            f"CASE WHEN m._llave IS NULL THEN a.{_q(c)} ELSE m.{_q(c)} END AS {_q(c)}"
+            for c in atributos
+        )
+        fuente_ant = f"""
+        SELECT a.* REPLACE ({reemplazo})
+        FROM ret_ant a
+        LEFT JOIN atrib_mes m ON a.{ql} = m._llave AND a.Suministrador = m._sum
+        """
+    else:
+        fuente_ant = "SELECT * FROM ret_ant"
     con.execute(f"""
     CREATE OR REPLACE TEMP VIEW ret_all AS
     SELECT * FROM read_parquet('{RET_PARQUET}')
     UNION ALL
-    SELECT {", ".join(partes)} FROM ret_mes_anterior_csv
+    {fuente_ant}
     """)
     log(
         f"RET + prorrata mes anterior: {q_ant[3]:,} filas de {CSV_PRORRATA_MES_ANTERIOR} "
