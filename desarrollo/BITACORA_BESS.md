@@ -7780,3 +7780,27 @@ omitirlo en ese caso. `infer_aamm_from_fecha_hora` ya no cuenta las filas
 con Bloque_15min < 0, así que el aviso solo sale si de verdad se mezclan
 meses en los bloques del mes. E2E: sin el aviso, AAMM inferido 2611 y los
 mismos archivos de salida.
+
+## 2026-12-14 (4) — Diagnóstico de la ventana del mes anterior sin correr el prorrateo
+
+El usuario necesita confirmar la causa del error del triplete sin correr todo
+el prorrateo (hay mucha plata en juego).
+`desarrollo/prorrateo_externo/Diagnostico_ventana_mes_anterior.py` se deja
+en la carpeta del v11, usa los mismos nombres de archivo y solo lee. Escribe
+un único Excel, `Diagnostico_ventana_mes_anterior_AAMM.xlsx`.
+
+1. Para cada medidor (clave + Suministrador) del CSV del mes anterior que
+   está en el parquet del mes, compara barra, tensión, Retiro y Tipo como
+   los leía el v11 anterior (mayúscula exacta, textos recortados). Lista los
+   que se duplicaban y por qué columna, para compararlos con el mensaje de
+   error. Revisa que el propio parquet del mes tenga una sola combinación
+   por medidor, que es lo único que podría duplicar con el v11 corregido.
+   Avisa si la llave quedaba vacía (`medidor`/`clave`), que es otro error.
+2. La plata: que los bloques < 0 del SAE con pago tengan prorrata, que la
+   Prorrata de cada cuarto del CSV sume 1 (la del parquet del mes como
+   referencia), y el pago del SAE contra lo repartido.
+
+Probado con las variantes del E2E: detecta la columna en cada caso (Tipo,
+Retiro, tipo) y 0 en el normal. Con un cuarto quitado y otro al 90 %
+informa 1 sin prorrata, 1 que no suma 1, y una diferencia de -1.100 sobre
+60.000.
