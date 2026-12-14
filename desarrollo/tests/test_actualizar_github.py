@@ -44,7 +44,7 @@ REMOTOS = {
     "Script/nucleo/re545.py": b"cambiado",
     "Script/nucleo/igual.py": b"igual",
     "Script/nucleo/nuevo.py": b"nuevo",
-    "Herramientas/Comparar_Meses.py": b"cambiado",
+    "Herramientas/Comparar_meses_BESS.py": b"cambiado",
     "desarrollo/tests/x.py": b"no va",
     "docs/a.md": b"no va",
     "__config__/tks.json": b"nunca",
@@ -56,7 +56,7 @@ def _carpeta_local(base):
         "Balance_BESS.py": b"viejo", "Balance_CRA.py": b"viejo",
         "requirements.txt": b"pandas",
         "Script/nucleo/re545.py": b"viejo", "Script/nucleo/igual.py": b"igual\r\n".replace(b"\r\n", b""),
-        "Herramientas/Comparar_Meses.py": b"viejo",
+        "Herramientas/Comparar_meses_BESS.py": b"viejo",
     }.items():
         (base / ruta).parent.mkdir(parents=True, exist_ok=True)
         (base / ruta).write_bytes(contenido)
@@ -71,7 +71,7 @@ class TestComparar(unittest.TestCase):
         self.assertTrue(m.en_alcance("Balance_CRA.py"))
         self.assertTrue(m.en_alcance("requirements.txt"))
         self.assertTrue(m.en_alcance("Script/nucleo/re545.py"))
-        self.assertTrue(m.en_alcance("Herramientas/Comparar_Meses.py"))
+        self.assertTrue(m.en_alcance("Herramientas/Comparar_meses_BESS.py"))
         for fuera in ("README.md", "desarrollo/tests/x.py", "docs/a.md",
                       "__config__/tks.json", "Script/__pycache__/a.pyc"):
             self.assertFalse(m.en_alcance(fuera), fuera)
@@ -85,7 +85,7 @@ class TestComparar(unittest.TestCase):
             self.assertEqual(cambios, {
                 "Balance_BESS.py": "Modificado",
                 "Balance_CRA.py": "Modificado",
-                "Herramientas/Comparar_Meses.py": "Modificado",
+                "Herramientas/Comparar_meses_BESS.py": "Modificado",
                 "Script/nucleo/nuevo.py": "Nuevo",
                 "Script/nucleo/re545.py": "Modificado",
             })

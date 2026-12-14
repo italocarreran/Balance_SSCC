@@ -11,7 +11,7 @@ Pedido del usuario (2026-11-10), dos cosas que comparten este modulo:
   2. "un archivo que compare resultados entre el archivo y el mes o
      version anterior [...] tal central aumento su ingreso por RE545 dado
      que las ofertas respecto al otro aumentaron tanto" ->
-     comparar_planillas() (la ventana es Herramientas/Comparar_Meses.py).
+     comparar_planillas() (la ventana es Herramientas/Comparar_meses_BESS.py).
 
 "Ordenados, sin mucho ruido": una fila por central, una sola frase por
 central, y solo cuando hay algo que decir.
@@ -577,6 +577,21 @@ def resumen_por_central(ruta_planilla, registrar=print):
     # Ver comparar_planillas: avisa si una planilla se calculo con la regla.
     resultado.attrs["no_participo_en_cero"] = no_participo_en_cero
     resultado.attrs["con_reemplazos"] = bool(hay_reemplazos)
+    # Los cuartos del mes anterior de la ventana 0 (Bloque horario <= 0),
+    # para que comparar_planillas diga cuanta plata viene de ahi.
+    cuartos, monto = set(), 0.0
+    for df in (ecostos, re545):
+        bloque = _col(df, "Bloque horario") if df is not None else None
+        if bloque is None:
+            continue
+        antes = (pd.to_numeric(bloque, errors="coerce") <= 0).to_numpy()
+        cuartos.update(pd.to_numeric(bloque, errors="coerce")[antes].dropna().astype(int))
+        pago = _col(df, "Monto a compensar")
+        if pago is not None:
+            monto += float(_num(pago)[antes].sum())
+    resultado.attrs["ventana_anterior"] = (
+        len(cuartos), min(cuartos, default=0), max(cuartos, default=0), monto,
+    )
     return resultado
 
 
@@ -1254,6 +1269,17 @@ def comparar_planillas(ruta_actual, ruta_anterior, registrar=print):
                 f"ya devuelta ({n:,} filas adjudicadas con 'No participó' en FD 0 y el "
                 f"archivo con FD > 0). Recalcúlala (E Costos y RE545) para comparar con "
                 f"el mismo criterio: si no, esa diferencia aparece como un cambio de FD."
+            ))
+
+    # La ventana 0 del mes anterior (desde 2611): esa plata es de cuartos
+    # de otro mes, no un cambio de ofertas, CMg o energia de las centrales.
+    for nombre, resumen in ((ruta_actual.name, actual), (ruta_anterior.name, anterior)):
+        n, desde, hasta, monto = resumen.attrs.get("ventana_anterior", (0, 0, 0, 0.0))
+        if n:
+            lineas.insert(0, (
+                f"{nombre} incluye {n} cuarto(s) del mes anterior (ventana 0, "
+                f"Bloque horario {desde} a {hasta}) por {plata_corta(monto)}: es parte de "
+                f"la diferencia y no viene de un cambio de las centrales."
             ))
 
     from .parametros import CARPETA_LOG

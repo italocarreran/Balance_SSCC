@@ -7707,3 +7707,36 @@ de resultado muestra:
 La herramienta sigue sin depender del resto del programa. Tests con
 respuestas simuladas. No se pudo abrir la ventana aquí porque el contenedor
 no tiene tkinter.
+
+## 2026-12-14 — Herramientas: revisión con la ventana del mes anterior, Comparar_meses_BESS y Comparador_Versiones_15min
+
+Pedido del usuario: verificar que las herramientas no se rompan con los
+cambios de la ventana del mes anterior, cambiar el nombre de Comparar_Meses a
+Comparar_meses_BESS y agregar Comparador_Versiones_15min.py (lo trajo el
+usuario).
+
+- **Comparar_meses_BESS** (antes `Comparar_Meses.py`; se cambiaron también
+  las referencias). Se probó un noviembre con la ventana 0 (cuartos -60..-1)
+  contra octubre, y contra el mismo noviembre sin la ventana: corre y arma
+  sus cuatro hojas. La diferencia de esos cuartos se repartía entre
+  "Ofertas completas", "CMg", etc., sin decir que venía de otro mes. Ahora
+  `resumen_por_central` guarda en `attrs["ventana_anterior"]` cuántos
+  cuartos (Bloque horario <= 0) trae la planilla y su Monto a compensar, y
+  `comparar_planillas` lo dice arriba: "incluye 60 cuarto(s) del mes
+  anterior (ventana 0, Bloque horario -60 a -1) por $X". Una planilla con
+  la numeración de antes (-59..0) se informa con sus números reales. El
+  archivo de rutas recordadas sigue siendo `comparar_meses.json`, para no
+  perderlas. Actualizar_desde_GitHub no borra archivos: el
+  `Comparar_Meses.py` viejo queda en la carpeta del usuario y hay que
+  borrarlo a mano.
+- **Comparador_Versiones_15min.py**: agregado sin cambios. Lee los CSV que
+  le dan (SC, C.Frec, RCO) y no usa el programa, así que los cambios de la
+  ventana no lo tocan. Tests con datos sintéticos: estados nuevo, eliminado
+  y modificado; causa CMg en SC, FD/descuento en C.Frec y CVd en RCO;
+  encabezado con líneas antes y separador `;`; búsqueda del archivo en la
+  carpeta; Excel con Resumen y una hoja por comparación.
+- **Otras herramientas**: Buscar_Puntos_PRMTE, Buscar_Barras_CMg y
+  Buscar_Rutas_PI no leen nada de la ventana. Reorganizar_Carpetas es para
+  carpetas de antes de BESS/CRA, que no tienen `Mes anterior/`.
+  Actualizar_desde_GitHub no cambia. Todas compilan. Las ventanas no se
+  pudieron abrir aquí porque el contenedor no tiene tkinter.

@@ -107,7 +107,7 @@ python Herramientas/Buscar_Puntos_PRMTE.py
 python Herramientas/Buscar_Rutas_PI.py
 ```
 
-- `Comparar_Meses.py`: compara dos planillas 11_PAGOS_BESS (el mes anterior
+- `Comparar_meses_BESS.py`: compara dos planillas 11_PAGOS_BESS (el mes anterior
   u otra versión del mismo mes). **Responsables en pesos**: el cambio de lo
   que recibe cada central se reparte, exacto (la suma da la diferencia),
   entre CMg, adjudicación en Subastas, ofertas completas, FD y prorrata,
@@ -124,8 +124,25 @@ python Herramientas/Buscar_Rutas_PI.py
   usa el programa (`Script/`), así que corre desde la carpeta del
   repositorio.
 
+  Si una planilla trae cuartos del mes anterior (ventana 0, desde 2611), el
+  reporte dice cuántos y cuánta plata son, para no confundirlos con un cambio
+  de las centrales.
+
 ```bash
-python Herramientas/Comparar_Meses.py
+python Herramientas/Comparar_meses_BESS.py
+```
+
+- `Comparador_Versiones_15min.py`: compara dos versiones (v1 anterior, v2
+  nueva) de `Sobrecostos_energia_AAMM.csv` (SC), `Pagos_SC_Cfrec_AAMM.csv`
+  (C.Frec) y `Remuneracion_CO_AAMM.csv` (RCO). Por bloque (fecha-hora, cuarto,
+  configuración y unidad) dice si es nuevo, eliminado o modificado, cuánto
+  cambió y por qué (efecto de CMg, CV, generación, dólar, FD, MRE, CVd...).
+  Se eligen las carpetas de cada versión y busca los tres archivos solo.
+  Salida: un Excel con la hoja Resumen y una hoja por comparación. No usa el
+  programa (`Script/`): necesita pandas, numpy y openpyxl.
+
+```bash
+python Herramientas/Comparador_Versiones_15min.py
 ```
 
 - `Reorganizar_Carpetas.py` — pasa la carpeta de un mes armada antes de la
