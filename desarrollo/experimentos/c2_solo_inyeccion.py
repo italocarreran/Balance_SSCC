@@ -16,7 +16,7 @@ Como se mide (con el motor real del programa):
      COMPENSACION_CENTRAL); el ESCENARIO con C2_SOLO_INYECCION = True.
      Recalcular tambien la BASE separa el efecto del cambio de otros
      cambios del programa desde que se genero la planilla.
-  3. Se comparan con Comparar_Meses: el reporte queda en
+  3. Se comparan con Comparar_meses_BESS: el reporte queda en
      <carpeta de trabajo>/Comparacion_c2_solo_inyeccion.xlsx, y en
      pantalla sale la diferencia por central.
 

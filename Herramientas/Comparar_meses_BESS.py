@@ -26,7 +26,7 @@ A diferencia de las otras herramientas, esta usa el programa (Script/):
 lee las planillas con los mismos lectores que el calculo. Por eso tiene
 que estar en la carpeta Herramientas del repositorio.
 
-Uso:  python Herramientas/Comparar_Meses.py
+Uso:  python Herramientas/Comparar_meses_BESS.py
 """
 
 import json

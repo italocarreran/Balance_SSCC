@@ -342,6 +342,21 @@ class CalculoConElMesAnterior(Caso):
         self.assertEqual(fila[r.C_HORAS_ADJ], fila[r.C_HORAS_SUB])
         self.assertEqual(r._alerta(r.C_HORAS_SUB, fila.to_dict()), "")
 
+    def test_comparar_meses_dice_cuanto_es_del_mes_anterior(self):
+        from Script.nucleo import reporte as r
+
+        self.traer()
+        self._pagos({"ecostos", "re545"})
+        actual = self.base / nucleo.nombre_salida("2611")
+        destino, lineas, tabla = r.comparar_planillas(actual, self.oct, registrar=silencio)
+        self.assertTrue(destino.is_file())
+        aviso = [l for l in lineas if "del mes anterior (ventana 0" in l]
+        self.assertEqual(len(aviso), 1)
+        self.assertIn("60 cuarto(s)", aviso[0])
+        self.assertIn("-60 a -1", aviso[0])
+        # Octubre no trae ventana del mes anterior: sin aviso para el.
+        self.assertNotIn(self.oct.name, aviso[0])
+
     def traer_retiros(self):
         carpeta = self.base.parent / "T" / "01 PAGO LATERAL POR MEDIDOR"
         escribir_retiros(carpeta / "retiros_y_prorrata_por_medidor.parquet")

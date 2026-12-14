@@ -324,6 +324,9 @@ def _planilla(carpeta, nombre, multiplicar=1.0):
         d[clave]["Monto a compensar"] = (
             np.abs(d[clave]["Monto a compensar"]) * 1e5 * multiplicar
         )
+        # Bloques del mes (1 en adelante): un 0 o negativo es un cuarto del
+        # mes anterior (ventana 0) y el reporte lo informa aparte.
+        d[clave]["Bloque horario"] = d[clave]["Bloque horario"].clip(lower=1)
     Path(carpeta).mkdir(parents=True, exist_ok=True)
     ruta = Path(t._escribir(carpeta, True, d))
     destino = ruta.with_name(nombre)
@@ -541,7 +544,7 @@ class TestHerramienta(unittest.TestCase):
     def test_sugiere_la_planilla_del_mes_anterior(self):
         import importlib.util
 
-        ruta = Path(__file__).resolve().parents[2] / "Herramientas" / "Comparar_Meses.py"
+        ruta = Path(__file__).resolve().parents[2] / "Herramientas" / "Comparar_meses_BESS.py"
         spec = importlib.util.spec_from_file_location("comparar_meses", ruta)
         modulo = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(modulo)
