@@ -23,6 +23,11 @@ Notas:
   parquet de retiros del Definitivo del mes anterior, con el cuarto corrido):
   se suma a la prorrata del mes (RET_PARQUET) con Clave_Anio_Mes = AAMM, y
   el cruce de siempre reparte esos bloques. Ver CSV_PRORRATA_MES_ANTERIOR.
+  En la 9 (y PAGO_RETIRO), un medidor del mes anterior que no está en el
+  mes no aparece: su plata va a los medidores del mes de su mismo
+  Suministrador, según sus kWh del mes (si el Suministrador no tiene
+  medidores en el mes, a todos los del mes). Lo que paga cada Suministrador
+  (PAGO_EMPRESAS) no cambia. Detalle: 02 Salida/9_..._reparto_mes_anterior.csv.
 - Los bloques de código originales quedan embebidos dentro de este archivo.
 - Los parámetros se pasan a cada bloque mediante variables de entorno temporales,
   igual que hacía el orquestador 05.
@@ -1385,6 +1390,129 @@ log(f"Registros resultantes (join): {n_join:,}")
 log("Ejecutando group_query (df_agrupado)...")
 df_agrupado = con.execute(group_query).fetchdf()
 log(f"✅ df_agrupado | shape={df_agrupado.shape} | pago_total={pago_sum(df_agrupado):,.6f}")
+
+# =============================================================================
+# 7.1) v11: MEDIDORES DEL MES ANTERIOR QUE NO ESTÁN EN EL MES (solo la 9)
+# =============================================================================
+# Pedido del usuario (2026-12-15): la 9 (y la hoja PAGO_RETIRO, que sale de
+# lo mismo) es el reporte para que cada suministrador sepa cuánto cobrarle a
+# sus clientes, y Plabacom lo homologa contra los medidores del balance del
+# mes. Lo que paga cada suministrador (11 / PAGO_EMPRESAS) no cambia.
+#   - Medidor del mes anterior que está en el mes (misma clave y
+#     Suministrador): conserva su plata del mes anterior (prorrata original).
+#   - Medidor que no está en el mes: su plata se reparte entre los medidores
+#     del mes del MISMO Suministrador, según sus kWh del mes (Medida_kWh del
+#     parquet del mes). Si ese Suministrador no tiene medidores en el mes (o
+#     suman 0 kWh), entre todos los medidores del mes, según sus kWh.
+# Se conserva el total por Tipo_pago (y por Suministrador, salvo ese último
+# caso). El detalle queda en 02 Salida/<9>_reparto_mes_anterior.csv.
+def _repartir_medidores_mes_anterior(df):
+    llave_mes = next((c for c in ("clave", "medidor") if c in ret_cols), None)
+    pares_ant = con.execute(f"""
+        SELECT DISTINCT CAST({q_llave_ant} AS VARCHAR) AS clave, CAST(Suministrador AS VARCHAR) AS Suministrador
+        FROM ret_ant
+    """).fetchdf()
+    mes = con.execute(f"""
+        SELECT CAST(r."{llave_mes}" AS VARCHAR) AS clave, CAST(r.Suministrador AS VARCHAR) AS Suministrador,
+               SUM(CAST(r.Medida_kWh AS DOUBLE)) AS kwh_mes,
+               ANY_VALUE(r.nombre_barra) AS nombre_barra, ANY_VALUE(r.tension) AS tension,
+               ANY_VALUE(r.nombre_barra_cmg) AS nombre_barra_cmg, ANY_VALUE(r.Retiro) AS Retiro,
+               ANY_VALUE({tipo_ret_expr}) AS Tipo_ret
+        FROM read_parquet('{RET_PARQUET}') r
+        GROUP BY 1, 2
+    """).fetchdf()
+    en_mes = set(zip(mes["clave"], mes["Suministrador"]))
+    huerfanos = {(c, s) for c, s in zip(pares_ant["clave"], pares_ant["Suministrador"])
+                 if (c, s) not in en_mes}
+    log(f"Mes anterior en la 9: {len(pares_ant):,} medidor(es) de la ventana; "
+        f"{len(pares_ant) - len(huerfanos):,} están en el mes y conservan su plata; "
+        f"{len(huerfanos):,} no están y su plata se reparte.")
+    if not huerfanos:
+        return df
+
+    par = list(zip(df["clave"].astype(str), df["Suministrador"].astype(str)))
+    marca = pd.Series([p in huerfanos for p in par], index=df.index)
+    quitar = df[marca]
+    otros = sorted(set(quitar["Tipo_pago"].astype(str)) - {"BESS"})
+    if otros:
+        raise ValueError(
+            f"Medidores del mes anterior que no están en el mes traen Tipo_pago {otros}: "
+            "solo debería haber BESS (la ventana del mes anterior). Revisar."
+        )
+    bolsas = (quitar.assign(Suministrador=quitar["Suministrador"].astype(str),
+                            Tipo_pago=quitar["Tipo_pago"].astype(str))
+              .groupby(["Suministrador", "Tipo_pago"], as_index=False)["pago"].sum())
+
+    con_kwh = mes[pd.to_numeric(mes["kwh_mes"], errors="coerce").fillna(0) > 0].copy()
+    total_sum = con_kwh.groupby("Suministrador")["kwh_mes"].sum()
+    agregados, detalle = [], []
+    for b in bolsas.itertuples(index=False):
+        destino = con_kwh[con_kwh["Suministrador"] == b.Suministrador]
+        alcance = "mismo Suministrador"
+        if destino.empty or float(destino["kwh_mes"].sum()) <= 0:
+            destino, alcance = con_kwh, "todos los medidores del mes (el Suministrador no tiene medidores en el mes)"
+        if destino.empty:
+            raise ValueError("El parquet del mes no trae kWh > 0: no se puede repartir.")
+        peso = destino["kwh_mes"] / destino["kwh_mes"].sum()
+        nuevo = destino.drop(columns=["kwh_mes"]).copy()
+        nuevo["Tipo_pago"] = b.Tipo_pago
+        nuevo["pago"] = b.pago * peso.to_numpy()
+        agregados.append(nuevo)
+        detalle.append({"Suministrador": b.Suministrador, "Tipo_pago": b.Tipo_pago,
+                        "pago_repartido": b.pago, "repartido_entre": alcance,
+                        "medidores_destino": len(destino)})
+        if alcance != "mismo Suministrador":
+            log(f"   ⚠️ {b.Suministrador}: sin medidores en el mes; {b.pago:,.2f} ({b.Tipo_pago}) "
+                f"se reparte entre todos los medidores del mes.")
+
+    nuevos = pd.concat(agregados, ignore_index=True)
+    nuevos["Clave_Anio_Mes"] = int(AAMM) if pd.api.types.is_numeric_dtype(df["Clave_Anio_Mes"]) else AAMM
+    nuevos = nuevos[[c for c in df.columns]]
+    llaves_grupo = [c for c in df.columns if c != "pago"]
+    base = df[~marca].copy()
+    for c in ("Tipo_pago", "Tipo_ret", "clave", "Suministrador"):
+        base[c] = base[c].astype("string")
+        nuevos[c] = nuevos[c].astype("string")
+    salida = (pd.concat([base, nuevos], ignore_index=True)
+              .groupby(llaves_grupo, dropna=False, as_index=False, sort=False)["pago"].sum())
+
+    # Controles: total por Tipo_pago igual; por Suministrador igual salvo
+    # las bolsas que fueron a todos los medidores del mes.
+    antes = df.groupby(df["Tipo_pago"].astype(str))["pago"].sum()
+    despues = salida.groupby(salida["Tipo_pago"].astype(str))["pago"].sum()
+    dif = (despues.reindex(antes.index).fillna(0) - antes).abs()
+    if (dif > 1e-6 * antes.abs().clip(lower=1)).any():
+        raise ValueError(f"El reparto del mes anterior no conserva el pago por Tipo_pago:\n{dif}")
+    a_todos = {d["Suministrador"] for d in detalle if d["repartido_entre"] != "mismo Suministrador"}
+    s_antes = df.groupby(df["Suministrador"].astype(str))["pago"].sum()
+    s_despues = salida.groupby(salida["Suministrador"].astype(str))["pago"].sum()
+    s_dif = (s_despues.reindex(s_antes.index).fillna(0) - s_antes).abs()
+    s_dif = s_dif[~s_dif.index.isin(a_todos)]
+    if not a_todos and (s_dif > 1e-6 * s_antes.abs().clip(lower=1).reindex(s_dif.index)).any():
+        raise ValueError("El reparto del mes anterior cambió el pago de algún Suministrador.")
+
+    ruta_detalle = Path(OUT_PAGO_RETIROS_CSV)
+    ruta_detalle = ruta_detalle.with_name(ruta_detalle.stem + "_reparto_mes_anterior.csv")
+    ruta_detalle.parent.mkdir(parents=True, exist_ok=True)
+    quitar_out = quitar.copy()
+    quitar_out["repartido_entre"] = [
+        "mismo Suministrador" if s not in a_todos else "todos los medidores del mes"
+        for s in quitar_out["Suministrador"].astype(str)
+    ]
+    quitar_out.to_csv(ruta_detalle, index=False, encoding="utf-8-sig")
+    log(f"Mes anterior en la 9: {len(huerfanos):,} medidor(es) sin el mes, "
+        f"{quitar['pago'].sum():,.6f} repartidos "
+        f"({sum(1 for d in detalle if d['repartido_entre'] == 'mismo Suministrador'):,} bolsa(s) en su "
+        f"mismo Suministrador, {len(a_todos):,} Suministrador(es) a todos los medidores). "
+        f"Detalle -> {ruta_detalle}")
+    return salida
+
+
+if HAY_PRORRATA_ANTERIOR:
+    q_llave_ant = '"' + next(c for c in ("clave", "medidor") if c in ret_cols) + '"'
+    df_agrupado = _repartir_medidores_mes_anterior(df_agrupado)
+    log(f"✅ df_agrupado (con el reparto del mes anterior) | shape={df_agrupado.shape} "
+        f"| pago_total={pago_sum(df_agrupado):,.6f}")
 
 check_unique_triplet_if_clave_repeats(df_agrupado, "DF_AGRUPADO", "clave", "Suministrador", "Tipo_pago")
 

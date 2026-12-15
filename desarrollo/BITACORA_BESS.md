@@ -7828,3 +7828,36 @@ separado trae un Tipo_pago distinto de BESS. E2E: 17 filas, 15 + 2 (OCT C,
 Pendiente, decisión del usuario: dónde se publica la plata de esos
 medidores. Si se cambia en el v11, que a esos medidores no los cruce con el
 mes, va en una próxima versión.
+
+## 2026-12-15 (2) — La 9: la plata de los medidores del mes anterior que no están en el mes va a los del mes
+
+Cambio de planes del usuario:
+- La 11 y lo que paga cada suministrador (PAGO_EMPRESAS de la 4) quedan tal
+  cual.
+- La 9, el reporte para que los suministradores cobren a sus clientes y que
+  Plabacom homologa contra el balance del mes, se reparte en los medidores
+  del mes, lo más fiel posible a la prorrata original.
+
+Decisiones del usuario: "mismo medidor" = misma clave y Suministrador; la
+plata de un medidor que no está se reparte en el mismo Suministrador; la
+proporción son los kWh del mes.
+
+v11, sección 7.1, después del group_query y antes del check del triplete:
+- un medidor del mes anterior que está en el mes conserva su plata;
+- uno que no está sale de la 9 y su plata (solo BESS; si trae otro
+  Tipo_pago, se detiene) va a los medidores del mes de su mismo
+  Suministrador, según Medida_kWh del mes en el parquet;
+- si el Suministrador no tiene medidores en el mes, va a todos los del mes
+  y queda un aviso en el log. En ese caso la 9 de ese Suministrador ya no
+  coincide con lo que paga en la 4.
+
+Controles que detienen la corrida: el total por Tipo_pago se conserva y, si
+no hubo ese caso, el total por Suministrador también. Detalle de lo
+repartido en `02 Salida/9_Pagos_Retiros_AAMM_reparto_mes_anterior.csv`.
+
+E2E con un medidor de octubre de SUM A que no está en noviembre y un
+Suministrador (OCT C) sin medidores en noviembre: cuadra a mano (A1 =
+12.576 + 15.000 + 7.500 + 10.000 = 45.076), total 729.362, sin
+duplicados. Contra el v11 anterior, todas las hojas de la 4 son idénticas
+salvo PAGO_RETIRO. `Separar_medidores_mes_anterior.py` ya no hace falta con
+este v11.
