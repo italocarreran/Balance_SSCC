@@ -7804,3 +7804,27 @@ Probado con las variantes del E2E: detecta la columna en cada caso (Tipo,
 Retiro, tipo) y 0 en el normal. Con un cuarto quitado y otro al 90 %
 informa 1 sin prorrata, 1 que no suma 1, y una diferencia de -1.100 sobre
 60.000.
+
+## 2026-12-15 — Plabacom: medidores del mes anterior que no están en el balance del mes
+
+Al publicar la 9 de noviembre, Plabacom no encuentra en el balance de energía
+del mes los medidores que solo existían en octubre: según el diagnóstico, 763
+de los 38.126 de la ventana. Con la ventana del mes anterior van en la 9 con
+2611 y la homologación falla. Pedido urgente del usuario: capturarlos sin
+volver a correr el prorrateo.
+
+`desarrollo/prorrateo_externo/Separar_medidores_mes_anterior.py` se deja
+en la carpeta del v11. Lee la 9 ya generada y solo la columna de la clave
+del parquet del mes. Escribe dos archivos en 02 Salida, sin tocar la 9:
+- `_solo_mes`: las filas con medidor en el balance del mes;
+- `_medidores_mes_anterior`: el resto, con su plata, para decidir dónde se
+  publica.
+
+Las líneas se copian tal cual, mismo encabezado. Se detiene sin escribir si
+las dos partes no suman la original por Tipo_pago, o si algún medidor
+separado trae un Tipo_pago distinto de BESS. E2E: 17 filas, 15 + 2 (OCT C,
+45.000), mismas líneas y totales por Tipo_pago.
+
+Pendiente, decisión del usuario: dónde se publica la plata de esos
+medidores. Si se cambia en el v11, que a esos medidores no los cruce con el
+mes, va en una próxima versión.
