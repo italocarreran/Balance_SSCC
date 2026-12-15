@@ -8,7 +8,7 @@ existían en el mes anterior (ej. retiros del 31-10 de un medidor que en
 noviembre ya no está). Plabacom no los encuentra en el balance del mes y la
 homologación falla.
 
-Se deja en la carpeta del v11 y se ejecuta:
+Se deja en la carpeta del v11 o v12 y se ejecuta:
 
     python Separar_medidores_mes_anterior.py
 

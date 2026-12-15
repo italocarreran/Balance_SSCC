@@ -7862,7 +7862,7 @@ duplicados. Contra el v11 anterior, todas las hojas de la 4 son idénticas
 salvo PAGO_RETIRO. `Separar_medidores_mes_anterior.py` ya no hace falta con
 este v11.
 
-## 2026-12-15 (3) — v11: informe Excel del reparto del mes anterior
+## 2026-12-15 (3) — v12: informe Excel del reparto del mes anterior
 
 - Cada corrida con prorrata del mes anterior deja en `logs_pipeline/reparto_mes_anterior_AAMM_fecha.xlsx`:
   - **Resumen**: plata del mes (bloques ≥ 1) y del mes anterior (bloques < 0) por Tipo_pago; medidores de la ventana, cuántos están en el mes y cuántos no; plata que conservan y plata de los que no están, separada en "mismo Suministrador" y "todos los medidores del mes"; control del total de la 9 antes/después.
@@ -7870,3 +7870,8 @@ este v11.
   - **Medidores que no están**, **Lo que recibe cada medidor** y **Reparto por medidor** (kWh, peso, monto; se omite si pasa del límite de filas de Excel).
 - Si el Excel falla, la 9 sigue (es un informe) y queda el aviso en el log.
 - E2E: huerfano_mismo y nada dan los mismos montos revisados a mano.
+
+## 2026-12-15 (4) — v12
+
+- El reparto del mes anterior en la 9 (7.1) y el informe Excel pasan a `Prorratea_Sobrecostos_CO_modificado_v12.py`.
+- `..._v11.py` queda como está en main (ventana 0 con prorrata del mes anterior, sin reparto en la 9).
