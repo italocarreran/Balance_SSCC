@@ -1427,8 +1427,6 @@ def _repartir_medidores_mes_anterior(df):
     log(f"Mes anterior en la 9: {len(pares_ant):,} medidor(es) de la ventana; "
         f"{len(pares_ant) - len(huerfanos):,} están en el mes y conservan su plata; "
         f"{len(huerfanos):,} no están y su plata se reparte.")
-    if not huerfanos:
-        return df
 
     par = list(zip(df["clave"].astype(str), df["Suministrador"].astype(str)))
     marca = pd.Series([p in huerfanos for p in par], index=df.index)
@@ -1444,37 +1442,42 @@ def _repartir_medidores_mes_anterior(df):
               .groupby(["Suministrador", "Tipo_pago"], as_index=False)["pago"].sum())
 
     con_kwh = mes[pd.to_numeric(mes["kwh_mes"], errors="coerce").fillna(0) > 0].copy()
-    total_sum = con_kwh.groupby("Suministrador")["kwh_mes"].sum()
-    agregados, detalle = [], []
+    agregados, reparto, a_todos = [], [], set()
     for b in bolsas.itertuples(index=False):
         destino = con_kwh[con_kwh["Suministrador"] == b.Suministrador]
         alcance = "mismo Suministrador"
         if destino.empty or float(destino["kwh_mes"].sum()) <= 0:
-            destino, alcance = con_kwh, "todos los medidores del mes (el Suministrador no tiene medidores en el mes)"
-        if destino.empty:
-            raise ValueError("El parquet del mes no trae kWh > 0: no se puede repartir.")
-        peso = destino["kwh_mes"] / destino["kwh_mes"].sum()
-        nuevo = destino.drop(columns=["kwh_mes"]).copy()
-        nuevo["Tipo_pago"] = b.Tipo_pago
-        nuevo["pago"] = b.pago * peso.to_numpy()
-        agregados.append(nuevo)
-        detalle.append({"Suministrador": b.Suministrador, "Tipo_pago": b.Tipo_pago,
-                        "pago_repartido": b.pago, "repartido_entre": alcance,
-                        "medidores_destino": len(destino)})
-        if alcance != "mismo Suministrador":
+            destino, alcance = con_kwh, "todos los medidores del mes"
+            a_todos.add(b.Suministrador)
             log(f"   ⚠️ {b.Suministrador}: sin medidores en el mes; {b.pago:,.2f} ({b.Tipo_pago}) "
                 f"se reparte entre todos los medidores del mes.")
+        if destino.empty:
+            raise ValueError("El parquet del mes no trae kWh > 0: no se puede repartir.")
+        peso = (destino["kwh_mes"] / destino["kwh_mes"].sum()).to_numpy()
+        nuevo = destino.drop(columns=["kwh_mes"]).copy()
+        nuevo["Tipo_pago"] = b.Tipo_pago
+        nuevo["pago"] = b.pago * peso
+        agregados.append(nuevo)
+        reparto.append(pd.DataFrame({
+            "Suministrador de origen": b.Suministrador, "Tipo_pago": b.Tipo_pago,
+            "Repartido entre": alcance, "clave que recibe": destino["clave"].to_numpy(),
+            "Suministrador que recibe": destino["Suministrador"].to_numpy(),
+            "kWh del mes": destino["kwh_mes"].to_numpy(), "Peso": peso, "Recibe": b.pago * peso,
+        }))
 
-    nuevos = pd.concat(agregados, ignore_index=True)
-    nuevos["Clave_Anio_Mes"] = int(AAMM) if pd.api.types.is_numeric_dtype(df["Clave_Anio_Mes"]) else AAMM
-    nuevos = nuevos[[c for c in df.columns]]
-    llaves_grupo = [c for c in df.columns if c != "pago"]
-    base = df[~marca].copy()
-    for c in ("Tipo_pago", "Tipo_ret", "clave", "Suministrador"):
-        base[c] = base[c].astype("string")
-        nuevos[c] = nuevos[c].astype("string")
-    salida = (pd.concat([base, nuevos], ignore_index=True)
-              .groupby(llaves_grupo, dropna=False, as_index=False, sort=False)["pago"].sum())
+    if agregados:
+        nuevos = pd.concat(agregados, ignore_index=True)
+        nuevos["Clave_Anio_Mes"] = int(AAMM) if pd.api.types.is_numeric_dtype(df["Clave_Anio_Mes"]) else AAMM
+        nuevos = nuevos[[c for c in df.columns]]
+        llaves_grupo = [c for c in df.columns if c != "pago"]
+        base = df[~marca].copy()
+        for c in ("Tipo_pago", "Tipo_ret", "clave", "Suministrador"):
+            base[c] = base[c].astype("string")
+            nuevos[c] = nuevos[c].astype("string")
+        salida = (pd.concat([base, nuevos], ignore_index=True)
+                  .groupby(llaves_grupo, dropna=False, as_index=False, sort=False)["pago"].sum())
+    else:
+        salida = df
 
     # Controles: total por Tipo_pago igual; por Suministrador igual salvo
     # las bolsas que fueron a todos los medidores del mes.
@@ -1483,29 +1486,140 @@ def _repartir_medidores_mes_anterior(df):
     dif = (despues.reindex(antes.index).fillna(0) - antes).abs()
     if (dif > 1e-6 * antes.abs().clip(lower=1)).any():
         raise ValueError(f"El reparto del mes anterior no conserva el pago por Tipo_pago:\n{dif}")
-    a_todos = {d["Suministrador"] for d in detalle if d["repartido_entre"] != "mismo Suministrador"}
     s_antes = df.groupby(df["Suministrador"].astype(str))["pago"].sum()
     s_despues = salida.groupby(salida["Suministrador"].astype(str))["pago"].sum()
-    s_dif = (s_despues.reindex(s_antes.index).fillna(0) - s_antes).abs()
-    s_dif = s_dif[~s_dif.index.isin(a_todos)]
-    if not a_todos and (s_dif > 1e-6 * s_antes.abs().clip(lower=1).reindex(s_dif.index)).any():
-        raise ValueError("El reparto del mes anterior cambió el pago de algún Suministrador.")
+    if not a_todos:
+        s_dif = (s_despues.reindex(s_antes.index).fillna(0) - s_antes).abs()
+        if (s_dif > 1e-6 * s_antes.abs().clip(lower=1)).any():
+            raise ValueError("El reparto del mes anterior cambió el pago de algún Suministrador.")
 
-    ruta_detalle = Path(OUT_PAGO_RETIROS_CSV)
-    ruta_detalle = ruta_detalle.with_name(ruta_detalle.stem + "_reparto_mes_anterior.csv")
-    ruta_detalle.parent.mkdir(parents=True, exist_ok=True)
     quitar_out = quitar.copy()
     quitar_out["repartido_entre"] = [
-        "mismo Suministrador" if s not in a_todos else "todos los medidores del mes"
+        "todos los medidores del mes" if s in a_todos else "mismo Suministrador"
         for s in quitar_out["Suministrador"].astype(str)
     ]
-    quitar_out.to_csv(ruta_detalle, index=False, encoding="utf-8-sig")
-    log(f"Mes anterior en la 9: {len(huerfanos):,} medidor(es) sin el mes, "
-        f"{quitar['pago'].sum():,.6f} repartidos "
-        f"({sum(1 for d in detalle if d['repartido_entre'] == 'mismo Suministrador'):,} bolsa(s) en su "
-        f"mismo Suministrador, {len(a_todos):,} Suministrador(es) a todos los medidores). "
-        f"Detalle -> {ruta_detalle}")
+    if len(quitar_out):
+        ruta_detalle = Path(OUT_PAGO_RETIROS_CSV)
+        ruta_detalle = ruta_detalle.with_name(ruta_detalle.stem + "_reparto_mes_anterior.csv")
+        ruta_detalle.parent.mkdir(parents=True, exist_ok=True)
+        quitar_out.to_csv(ruta_detalle, index=False, encoding="utf-8-sig")
+        log(f"Mes anterior en la 9: {len(huerfanos):,} medidor(es) sin el mes, "
+            f"{quitar['pago'].sum():,.6f} repartidos ({len(bolsas) - len(a_todos):,} bolsa(s) en su "
+            f"mismo Suministrador, {len(a_todos):,} Suministrador(es) a todos los medidores). "
+            f"Detalle -> {ruta_detalle}")
+
+    try:
+        _excel_reparto_mes_anterior(df, salida, pares_ant, huerfanos, quitar_out, reparto,
+                                    s_antes, s_despues, a_todos)
+    except Exception as error:  # el Excel es un informe: si falla, la 9 sigue
+        log(f"   ⚠️ No se pudo escribir el Excel del reparto del mes anterior: {error}")
     return salida
+
+
+def _excel_reparto_mes_anterior(df, salida, pares_ant, huerfanos, quitar_out, reparto,
+                                s_antes, s_despues, a_todos):
+    """Informe en logs_pipeline: la plata del mes, la del mes anterior y su reparto en la 9."""
+
+    # La plata de los pagos (SAE y demás), por Tipo_pago: del mes (bloque >= 1)
+    # y del mes anterior (bloque < 0).
+    plata = con.execute("""
+        SELECT Tipo AS Tipo_pago,
+               SUM(CASE WHEN Bloque_15min_retiros > 0 THEN Sobrecosto ELSE 0 END) AS mes,
+               SUM(CASE WHEN Bloque_15min_retiros < 0 THEN Sobrecosto ELSE 0 END) AS mes_anterior
+        FROM pagos_limpio_min GROUP BY 1 ORDER BY 1
+    """).fetchdf()
+    # Lo del mes anterior que la prorrata pone en cada medidor de la ventana.
+    ventana = con.execute(f"""
+        WITH n AS (SELECT Bloque_15min_retiros AS qh, Tipo AS Tipo_pago, SUM(Sobrecosto) AS s
+                   FROM pagos_limpio_min WHERE Bloque_15min_retiros < 0 GROUP BY 1, 2)
+        SELECT CAST(r.{q_llave_ant} AS VARCHAR) AS clave, CAST(r.Suministrador AS VARCHAR) AS Suministrador,
+               n.Tipo_pago, SUM(CAST(r.Prorrata AS DOUBLE) * n.s) AS pago
+        FROM ret_all r JOIN n ON CAST(r."Cuarto de Hora" AS INTEGER) = n.qh
+        GROUP BY 1, 2, 3
+    """).fetchdf()
+    ventana["esta"] = [(c, s) not in huerfanos for c, s in zip(ventana["clave"], ventana["Suministrador"])]
+
+    n_no = len(huerfanos)
+    total_ant = float(plata["mes_anterior"].sum())
+    conserva = float(ventana.loc[ventana["esta"], "pago"].sum())
+    sin_mes = float(quitar_out["pago"].sum()) if len(quitar_out) else 0.0
+    a_mismo = float(quitar_out.loc[quitar_out["repartido_entre"].eq("mismo Suministrador"), "pago"].sum()) if len(quitar_out) else 0.0
+    resumen = [
+        ("PLATA (pagos de entrada)", None),
+        *[(f"  {t}: del mes (bloques 1 en adelante)", float(m)) for t, m in zip(plata["Tipo_pago"], plata["mes"])],
+        *[(f"  {t}: del mes anterior (bloques -1 para atrás)", float(a))
+          for t, a in zip(plata["Tipo_pago"], plata["mes_anterior"]) if a],
+        ("  Total del mes", float(plata["mes"].sum())),
+        ("  Total del mes anterior", total_ant),
+        ("", None),
+        ("MES ANTERIOR EN LA 9", None),
+        ("  Medidores de la ventana (clave + Suministrador)", len(pares_ant)),
+        ("  Están en el mes (conservan su plata)", len(pares_ant) - n_no),
+        ("  No están en el mes", n_no),
+        ("  Plata del mes anterior que conservan los medidores del mes", conserva),
+        ("  Plata de los medidores que no están", sin_mes),
+        ("    repartida en su mismo Suministrador (según kWh del mes)", a_mismo),
+        ("    repartida entre todos los medidores del mes (Suministrador sin medidores en el mes)", sin_mes - a_mismo),
+        ("  Suministradores sin medidores en el mes", ", ".join(sorted(a_todos)) or "ninguno"),
+        ("", None),
+        ("CONTROL", None),
+        ("  Total de la 9 antes del reparto", float(df["pago"].sum())),
+        ("  Total de la 9 después del reparto", float(salida["pago"].sum())),
+        ("  Diferencia", round(float(salida["pago"].sum() - df["pago"].sum()), 6)),
+    ]
+
+    por_sum = pd.DataFrame({"Suministrador": sorted(set(ventana["Suministrador"]) | set(s_antes.index))})
+    v = ventana.groupby("Suministrador")
+    por_sum["Mes anterior (prorrata original)"] = por_sum["Suministrador"].map(v["pago"].sum()).fillna(0.0)
+    por_sum["Conservan medidores del mes"] = por_sum["Suministrador"].map(
+        ventana[ventana["esta"]].groupby("Suministrador")["pago"].sum()).fillna(0.0)
+    por_sum["De medidores que no están"] = por_sum["Suministrador"].map(
+        ventana[~ventana["esta"]].groupby("Suministrador")["pago"].sum()).fillna(0.0)
+    por_sum["Medidores que no están"] = por_sum["Suministrador"].map(
+        pd.Series([s for _, s in huerfanos]).value_counts()).fillna(0).astype(int)
+    por_sum["Se reparte en"] = ["todos los medidores del mes" if s in a_todos
+                                else ("mismo Suministrador" if n else "")
+                                for s, n in zip(por_sum["Suministrador"], por_sum["Medidores que no están"])]
+    por_sum["9 antes del reparto"] = por_sum["Suministrador"].map(s_antes).fillna(0.0)
+    por_sum["9 después del reparto"] = por_sum["Suministrador"].map(s_despues).fillna(0.0)
+    por_sum["Diferencia"] = (por_sum["9 después del reparto"] - por_sum["9 antes del reparto"]).round(6)
+
+    detalle = (pd.concat(reparto, ignore_index=True) if reparto else
+               pd.DataFrame(columns=["Suministrador de origen", "Tipo_pago", "Repartido entre",
+                                     "clave que recibe", "Suministrador que recibe",
+                                     "kWh del mes", "Peso", "Recibe"]))
+    recibe = (detalle.groupby(["clave que recibe", "Suministrador que recibe", "Tipo_pago"], as_index=False)
+              .agg(**{"kWh del mes": ("kWh del mes", "first"), "Recibe": ("Recibe", "sum")})
+              .sort_values("Recibe", ascending=False))
+    hojas = {
+        "Resumen": pd.DataFrame(resumen, columns=["Concepto", "Valor"]),
+        "Por Suministrador": por_sum,
+        "Medidores que no están": quitar_out,
+        "Lo que recibe cada medidor": recibe,
+    }
+    tope = 1_000_000  # Excel admite 1.048.576 filas por hoja
+    if len(detalle) <= tope:
+        hojas["Reparto por medidor"] = detalle
+    else:
+        log(f"   ⚠️ El reparto detallado tiene {len(detalle):,} filas (más de lo que cabe en Excel): "
+            "el informe trae solo el total que recibe cada medidor.")
+    carpeta = Path(__file__).resolve().parent / "logs_pipeline"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ruta = carpeta / f"reparto_mes_anterior_{AAMM}_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
+    with pd.ExcelWriter(str(ruta), engine="xlsxwriter") as xl:
+        dinero = xl.book.add_format({"num_format": "#,##0.00"})
+        for nombre, hoja in hojas.items():
+            hoja.to_excel(xl, sheet_name=nombre, index=False)
+            ws = xl.sheets[nombre]
+            for k, col in enumerate(hoja.columns):
+                ancho = min(60, max(12, len(str(col)) + 2,
+                                    int(hoja[col].astype(str).str.len().max() or 0) + 2 if len(hoja) else 12))
+                es_plata = nombre == "Resumen" and col == "Valor" or col in (
+                    "pago", "Recibe", "Mes anterior (prorrata original)", "Conservan medidores del mes",
+                    "De medidores que no están", "9 antes del reparto", "9 después del reparto", "Diferencia")
+                ws.set_column(k, k, ancho, dinero if es_plata else None)
+            ws.freeze_panes(1, 0)
+    log(f"Mes anterior en la 9: informe -> {ruta}")
 
 
 if HAY_PRORRATA_ANTERIOR:
