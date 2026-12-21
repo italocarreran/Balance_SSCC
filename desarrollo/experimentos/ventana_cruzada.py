@@ -238,6 +238,42 @@ def _monto(df, filtro):
     return ce[filtro].groupby(clave[filtro]).sum()
 
 
+def detalle(df, resumen_ventana, dic_capacidad, escenario, ventanas=(VENTANA_PARTE_ANTERIOR, 0)):
+    """
+    Por central y ventana: EiniT, EalmT, reservas, Edisp_T, Componente 1,
+    Componente 2, monto, descarga y carga. Para ver de donde sale cada
+    monto (pedido 2026-12-21: los ceros de las parciales).
+    """
+
+    resumen = construir_resumen_ventanas_re545(
+        df, resumen_ventana, dic_capacidad, registrar=_silencio,
+    )
+    resumen["Ventana"] = pd.to_numeric(resumen["Ventana"], errors="coerce")
+    resumen = resumen[resumen["Ventana"].isin(ventanas)]
+    t = pd.to_numeric(df["T"], errors="coerce")
+    filas = df[t.isin(ventanas)]
+    grupo = [
+        filas["clave"].fillna("").astype(str).str.strip(),
+        pd.to_numeric(filas["T"], errors="coerce"),
+    ]
+    sumas = pd.DataFrame({
+        col: pd.to_numeric(filas[interno], errors="coerce").fillna(0.0)
+        for col, interno in (
+            ("Componente 1", "BO"), ("Componente 2", "CC"), ("Monto", "CE"),
+            ("Descarga kWh", "Energia_Positiva"), ("Carga kWh", "Energia_Negativa"),
+        )
+    }).groupby(grupo).sum()
+    sumas.index.names = ["Central", "Ventana"]
+    sumas = sumas.reset_index()
+    resumen["Central"] = resumen["Central"].fillna("").astype(str).str.strip()
+    junto = resumen[[
+        "Central", "Ventana", "Oferta Completa", "EiniT", "EalmT",
+        "Total Reservas* FD *FMA", "Edisp_T",
+    ]].merge(sumas, on=["Central", "Ventana"], how="outer")
+    junto.insert(0, "Escenario", escenario)
+    return junto
+
+
 def escenarios(captura_mes, subastas_anterior, anio, mes, escribir=print):
     """
     Tabla por central con los cuatro escenarios de la ventana 0 (ver el
@@ -262,6 +298,7 @@ def escenarios(captura_mes, subastas_anterior, anio, mes, escribir=print):
             "La ventana 0 no trae filas del mes anterior: falta el 11_ de ese "
             f"mes en '{CARPETA_MES_ANTERIOR}/' o el mes es anterior a la regla."
         )
+    detalles = [detalle(base, resumen_ventana, cap, "1-2. Ventana completa (real)")]
     escribir(
         f"  Ventana 0: {int(parte_ant.sum()):,} filas del mes anterior y "
         f"{int(parte_mes.sum()):,} del mes."
@@ -285,6 +322,7 @@ def escenarios(captura_mes, subastas_anterior, anio, mes, escribir=print):
     df_est = recalcular(base, sub_est, resumen_ventana, cap, efi, factor)
     tabla[C_EST_ANT] = _monto(df_est, parte_ant)
     tabla[C_EST_MES] = _monto(df_est, parte_mes)
+    detalles.append(detalle(df_est, resumen_ventana, cap, "3. Ventana completa (FD/FMA del dia 1 estimado)"))
 
     # 4: dos ventanas parciales, con la oferta completa de la entera.
     df_par = base.copy()
@@ -297,6 +335,7 @@ def escenarios(captura_mes, subastas_anterior, anio, mes, escribir=print):
     df_par = recalcular(
         df_par, subastas, resumen_par, cap, efi, factor, rehacer_ventanas=True,
     )
+    detalles.append(detalle(df_par, resumen_par, cap, "4. Parciales (-1 = parte mes anterior, 0 = parte mes)"))
     t_par = pd.to_numeric(df_par["T"], errors="coerce")
     tabla[C_PAR_ANT] = _monto(df_par, t_par.eq(VENTANA_PARTE_ANTERIOR))
     tabla[C_PAR_MES] = _monto(df_par, t_par.eq(0))
@@ -309,6 +348,7 @@ def escenarios(captura_mes, subastas_anterior, anio, mes, escribir=print):
     tabla = tabla[tabla.abs().sum(axis=1) > 0]
     tabla.index.name = "Central"
     tabla.loc["TOTAL"] = tabla.sum()
+    escenarios.ultimo_detalle = pd.concat(detalles, ignore_index=True)
     return tabla, estimado
 
 
@@ -389,6 +429,7 @@ def main(ruta_planilla, trabajo=None, escribir=print):
     final = trabajo / f"Ventana_cruzada_{aamm_ant}{sufijo_ant}_{aamm}{sufijo}.xlsx"
     with pd.ExcelWriter(final) as w:
         tabla.to_excel(w, sheet_name="Por central")
+        escenarios.ultimo_detalle.to_excel(w, sheet_name="Detalle por ventana", index=False)
         estimado.to_excel(w, sheet_name="FD y FMA estimado", index=False)
         pd.DataFrame({"Supuestos": SUPUESTOS}).to_excel(w, sheet_name="Supuestos", index=False)
 
