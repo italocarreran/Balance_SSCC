@@ -106,20 +106,14 @@ def nombre_de_clave(clave):
 
 def texto_de_quien_bloquea(info, balance):
     """
-    Para el aviso de Desbloquear: si el bloqueo no es del balance abierto
-    (uno de antes, sin balance, u otro balance en esta MISMA carpeta),
-    lo dice. '' si es el del balance abierto.
+    Para el aviso de Desbloquear: si el bloqueo es uno de antes (sin
+    balance), lo dice. '' si es el del balance.
     """
 
     de = (info or {}).get("balance", "")
-    if de and de == balance:
+    if de:
         return ""
-    if not de:
-        return (
-            "El bloqueo es de antes de que se distinguiera Preliminar / "
-            "Definitivo: no dice de que balance es.\n\n"
-        )
     return (
-        f"El bloqueo es de {nombre_de_clave(de)}, que usa ESTA MISMA "
-        f"carpeta: correr este balance pisaria sus resultados.\n\n"
+        "El bloqueo es de antes de que se distinguiera Preliminar / "
+        "Definitivo: no dice de que balance es.\n\n"
     )

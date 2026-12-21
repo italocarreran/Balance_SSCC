@@ -28,10 +28,10 @@ va en su propio archivo, CASO_BLOQUEADO_<clave>.txt. Asi:
 - Bloquear el Preliminar no bloquea el Definitivo, aunque la carpeta del
   Definitivo se haya armado copiando la del Preliminar (el archivo del
   Preliminar viaja en la copia, pero no le aplica al Definitivo).
-- Lo que SI se cuida es no pisar el Preliminar: el archivo anota tambien
-  la carpeta en que se bloqueo. Si se abre OTRO balance en esa MISMA
-  carpeta (no una copia), correrlo pisaria lo del balance bloqueado, asi
-  que tambien queda bloqueado.
+- Un bloqueo aplica SOLO a su balance (como si fueran meses distintos).
+  El archivo anota tambien la carpeta, solo como dato.
+- La ventana bloquea/desbloquea el balance ELEGIDO EN LAS CASILLAS (el
+  que se ve arriba), no necesariamente el abierto.
 - El archivo de antes, CASO_BLOQUEADO.txt (sin balance), sigue
   bloqueando todo lo que se abra en esa carpeta, como antes: no se sabe
   de que balance era. Desbloquear lo borra; se vuelve a bloquear y queda
@@ -41,7 +41,6 @@ Las funciones reciben `balance` (la clave). Sin balance (None) se
 comportan como antes: cualquier archivo de bloqueo de la carpeta cuenta.
 """
 
-import os
 import re
 import time
 from pathlib import Path
@@ -105,16 +104,6 @@ def _archivos(raiz):
         return []
 
 
-def _misma_carpeta(una, otra):
-    if not una or not otra:
-        return False
-    try:
-        return os.path.normcase(str(Path(una).resolve())) == \
-            os.path.normcase(str(Path(otra).resolve()))
-    except OSError:
-        return os.path.normcase(str(una)) == os.path.normcase(str(otra))
-
-
 def bloqueos_que_aplican(carpeta_base, raiz=None, balance=None):
     """
     Los bloqueos de la carpeta que frenan al balance abierto (lista de
@@ -138,9 +127,6 @@ def bloqueos_que_aplican(carpeta_base, raiz=None, balance=None):
             balance is None                      # como antes: cualquiera
             or ruta.name == propio               # el de este balance
             or ruta.name == ARCHIVO_BLOQUEO      # el de antes: sin balance
-            # el de otro balance bloqueado en ESTA misma carpeta (no en
-            # una copia): correr este pisaria lo de ese.
-            or _misma_carpeta(datos["carpeta"], carpeta_base)
         ):
             aplican.append(datos)
     aplican.sort(key=lambda d: d["archivo"].name != propio)
@@ -151,8 +137,7 @@ def info_bloqueo(carpeta_base, raiz=None, balance=None):
     """
     {"quien", "cuando", "motivo", "balance", "carpeta", "archivo"} si el
     balance abierto esta bloqueado en esa carpeta; None si no (o si no
-    hay carpeta). "balance" es el del bloqueo ('' en uno de antes): puede
-    ser otro balance que usa esta misma carpeta.
+    hay carpeta). "balance" es el del bloqueo ('' en uno de antes).
     """
 
     aplican = bloqueos_que_aplican(carpeta_base, raiz, balance)
