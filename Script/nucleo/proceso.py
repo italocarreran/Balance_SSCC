@@ -25,6 +25,7 @@ from .factores_subastas import leer_fma_consolidado, subastas_con_fd_y_fma
 from .escritura import escribir_control, escribir_pagos_bess, escribir_salida
 from .estructura import SECCIONES_CONSOLIDADO, SECCIONES_PAGOS
 from .fma import cargar_tablas_fma
+from .impacto_fd import impacto_fd_e_costos, impacto_fd_re545
 from .hojas_entrada import (
     construir_fd, leer_cmg, leer_cmg_consolidado, leer_fd_consolidado,
     reponer_auxiliares_subastas, subastas_con_nombre_balance_bess,
@@ -822,9 +823,17 @@ def calcular_hoja_re545(
         df_resumen_re545, df_re545_base
     )
 
+    # Cuadro de Impacto FD (obs. O2026-0053465): el mismo calculo con
+    # FD = 1, para mostrar por central + ventana lo que descuenta el FD.
+    registrar("  Calculo RE545: Impacto FD (mismo calculo con FD = 1)...")
+    df_impacto_re545 = impacto_fd_re545(
+        df_re545_base, df_subastas_re545, df_resumen_ventana,
+        dic_capacidad, dic_factor,
+    )
+
     df_re545 = renombrar_calculo_re545(df_re545_base)
 
-    return df_re545, df_re545_base, df_resumen_re545
+    return df_re545, df_re545_base, df_resumen_re545, df_impacto_re545
 
 
 def _con_bitacora(funcion, argumentos):
@@ -1228,6 +1237,8 @@ def generar_pagos_bess(
     df_ecostos = None
     df_re545 = None
     df_resumen_re545 = None
+    df_impacto_ecostos = None
+    df_impacto_re545 = None
     df_prorrata_retiros = None
     df_compensacion_cuarto = None
     df_pagos_suministrador = None
@@ -1288,6 +1299,10 @@ def generar_pagos_bess(
             diccionario, df_fd_csf, df_fd_cpf,
             registrar=registrar,
         )
+        # Cuadro N° 5, Impacto FD (obs. O2026-0053465): el mismo calculo
+        # con FD = 1, para mostrar por central + ventana lo que descuenta.
+        registrar("  Calculo E Costos: Impacto FD (mismo calculo con FD = 1)...")
+        df_impacto_ecostos = impacto_fd_e_costos(df_ecostos_base, dic_factor)
         df_ecostos = renombrar_calculo_e_costos(df_ecostos_base)
 
     avanzar(70)
@@ -1297,11 +1312,13 @@ def generar_pagos_bess(
             # Se calculo en otro proceso mientras corria E Costos: se
             # repite su registro (mensajes y alertas) en el mismo orden
             # en que habria salido aqui.
-            df_re545, df_re545_base, df_resumen_re545 = _resultado_aparte(
-                en_paralelo, registrar
-            )
+            (
+                df_re545, df_re545_base, df_resumen_re545, df_impacto_re545,
+            ) = _resultado_aparte(en_paralelo, registrar)
         else:
-            df_re545, df_re545_base, df_resumen_re545 = calcular_hoja_re545(
+            (
+                df_re545, df_re545_base, df_resumen_re545, df_impacto_re545,
+            ) = calcular_hoja_re545(
                 registrar=registrar, **entradas_re545
             )
 
@@ -1466,6 +1483,8 @@ def generar_pagos_bess(
         df_ecostos=df_ecostos,
         df_re545=df_re545,
         df_resumen_re545=df_resumen_re545,
+        df_impacto_ecostos=df_impacto_ecostos,
+        df_impacto_re545=df_impacto_re545,
         df_compensacion_detalle=df_compensacion_detalle,
         df_compensacion_central=df_compensacion_central,
         df_compensacion_empresa=df_compensacion_empresa,

@@ -45,6 +45,10 @@ _COMUNES_CALCULO = {
     "Energía SSCC (-) por remunerar": f"Energía SSCC (-) por remunerar {KWH}",
     "Energía SSCC (+) por remunerar": f"Energía SSCC (+) por remunerar {KWH}",
     "Monto a compensar": f"Monto a compensar {CLP}",
+    # Cuadro de Impacto FD (impacto_fd.py).
+    "Monto con FD = 1": f"Monto con FD = 1 {CLP}",
+    "Monto con FD real": f"Monto con FD real {CLP}",
+    "Impacto FD": f"Impacto FD {CLP}",
 }
 
 # {hoja: {nombre interno: nombre visible}}
