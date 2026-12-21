@@ -1409,7 +1409,8 @@ log(f"✅ df_agrupado | shape={df_agrupado.shape} | pago_total={pago_sum(df_agru
 #   - Medidor del mes anterior que está en el mes (misma clave y
 #     Suministrador): conserva su plata del mes anterior (prorrata original).
 #   - Medidor que no está en el mes (siempre según kWh del mes, Medida_kWh
-#     del parquet del mes, solo medidores con kWh > 0):
+#     del parquet del mes con el signo del total del mes, es decir, -kWh si
+#     los retiros vienen negativos; solo medidores con kWh > 0):
 #       a) su Suministrador sigue en el mes: entre los medidores del mes del
 #          MISMO Suministrador (aunque la clave siga con otro Suministrador);
 #       b) su Suministrador ya no está, pero la clave sigue en el mes con
@@ -1454,6 +1455,14 @@ def _repartir_medidores_mes_anterior(df):
             f"Medidores del mes anterior que no están en el mes traen Tipo_pago {otros}: "
             "solo debería haber BESS (la ventana del mes anterior). Revisar."
         )
+    # Los retiros vienen con Medida_kWh negativo (2026-12-21: en 2611 casi
+    # todos, y la Prorrata es positiva). Se toma el kWh con el signo del total
+    # del mes, igual que la Prorrata (kWh / kWh total del cuarto): si no, los
+    # Suministradores con retiros negativos parecen "sin medidores en el mes".
+    kwh = pd.to_numeric(mes["kwh_mes"], errors="coerce").fillna(0)
+    if kwh.sum() < 0:
+        mes["kwh_mes"] = -kwh
+        log("Mes anterior en la 9: Medida_kWh del mes viene negativa (retiros); se reparte según -kWh.")
     con_kwh = mes[pd.to_numeric(mes["kwh_mes"], errors="coerce").fillna(0) > 0].copy()
     if len(quitar) and con_kwh.empty:
         raise ValueError("El parquet del mes no trae kWh > 0: no se puede repartir.")
