@@ -125,7 +125,8 @@ from .rutas import (
 )
 from .parametros import CARPETA_MES_ANTERIOR, PRIMER_MES_VENTANA_0_COMPLETA
 from .bloqueo import (
-    ARCHIVO_BLOQUEO, bloquear, desbloquear, esta_bloqueado, info_bloqueo,
+    ARCHIVO_BLOQUEO, bloquear, bloqueos_que_aplican, desbloquear, esta_bloqueado,
+    info_bloqueo, nombre_archivo_bloqueo,
 )
 from .csv_sae import construir_csv_sae, generar_csv_sae
 from .reporte import (
@@ -345,7 +346,7 @@ __all__ = [
     "ID_FILA_RETIROS_ANTERIOR", "buscar_retiros_anterior", "carpeta_pago_lateral",
     "CARPETA_MES_ANTERIOR", "PRIMER_MES_VENTANA_0_COMPLETA",
     "ARCHIVO_BLOQUEO", "bloquear", "desbloquear", "esta_bloqueado",
-    "info_bloqueo",
+    "info_bloqueo", "bloqueos_que_aplican", "nombre_archivo_bloqueo",
     "subcarpetas_del_caso", "CARPETA_BESS",
     "CARPETA_DEL_PERIODO", "CARPETA_DE_OTRO_PERIODO", "CARPETA_SIN_PERIODO",
     "carpeta_corresponde_al_periodo", "periodos_en_el_nombre",

@@ -76,6 +76,7 @@ from Script.balance_caso import (
     ANO_INICIAL, CLAVE_PROCESOS, MESES, OPCION_AGREGAR_PROCESO,
     PROCESOS_FIJOS, aamm_de, ano_mes_de, anos_disponibles, clave_balance,
     limpiar_proceso, nombre_balance, nombre_de_clave, proceso_en_el_nombre,
+    texto_de_quien_bloquea,
 )
 from Script.dialogos import mostrar_error
 from Script.ventana_estilo import (
@@ -898,13 +899,23 @@ def main():
     def raiz_bloqueo(base):
         return cra.raiz_cra(base)
 
+    def balance_abierto():
+        """La clave del balance abierto ('2603_Preliminar'), o None."""
+
+        aamm = var_aamm.get().strip()
+        return clave_balance(aamm, var_proceso.get()) if aamm else None
+
     def actualizar_bloqueo():
-        """Lee el archivo de bloqueo del CRA del caso abierto y pinta el boton."""
+        """Lee el bloqueo del CRA del balance abierto y pinta el boton."""
 
         base = var_base.get()
         hay_caso = bool(base) and Path(base).is_dir()
+        # Por balance: bloquear el Preliminar no bloquea el Definitivo
+        # (ver nucleo/bloqueo.py).
         bloqueo["info"] = (
-            bloqueo_nucleo.info_bloqueo(base, raiz=raiz_bloqueo(base))
+            bloqueo_nucleo.info_bloqueo(
+                base, raiz=raiz_bloqueo(base), balance=balance_abierto(),
+            )
             if hay_caso else None
         )
         if bloqueo["info"] is not None:
@@ -1065,31 +1076,37 @@ def main():
         ano, mes = ano_mes_de(var_aamm.get())
         nombre = nombre_balance(ano, mes, var_proceso.get()) or Path(base).name
         raiz = raiz_bloqueo(base)
+        balance = balance_abierto()
         actualizar_bloqueo()
         try:
             if bloqueo["info"] is None:
                 if not messagebox.askyesno(
                     "Bloquear caso",
                     f"¿Bloquear el CRA de {nombre}?\n\n{base}\n\nMientras "
-                    f"este bloqueado no se corre ningun proceso del CRA. Queda "
-                    f"un archivo {bloqueo_nucleo.ARCHIVO_BLOQUEO} en "
-                    f"{raiz.name}/: lo ve cualquiera que abra la carpeta. El "
+                    f"este bloqueado no se corre ningun proceso del CRA de este "
+                    f"balance; los otros balances del mismo mes (Preliminar, "
+                    f"Definitivo...) en su propia carpeta siguen libres. Queda "
+                    f"el archivo {bloqueo_nucleo.nombre_archivo_bloqueo(balance)} "
+                    f"en {raiz.name}/: lo ve cualquiera que abra la carpeta. El "
                     f"BESS tiene su propio bloqueo.",
                 ):
                     return
                 bloqueo_nucleo.bloquear(
                     base, quien=get_usuario(), raiz=raiz, herramienta="Balance CRA",
+                    balance=balance,
                 )
                 log(f"Caso bloqueado: {nombre}")
             else:
                 if not messagebox.askyesno(
                     "Desbloquear caso",
-                    f"¿Desbloquear el CRA de {nombre}?\n\n{base}\n\nSe van a "
-                    f"poder volver a correr sus procesos y cambiar sus resultados.",
+                    f"¿Desbloquear el CRA de {nombre}?\n\n{base}\n\n"
+                    f"{texto_de_quien_bloquea(bloqueo['info'], balance)}"
+                    f"Se van a poder volver a correr sus procesos y cambiar sus "
+                    f"resultados.",
                     icon="warning",
                 ):
                     return
-                bloqueo_nucleo.desbloquear(base, raiz=raiz)
+                bloqueo_nucleo.desbloquear(base, raiz=raiz, balance=balance)
                 log(f"Caso desbloqueado: {nombre}")
         except OSError as error:
             mostrar_error("No se pudo cambiar el bloqueo", str(error))
