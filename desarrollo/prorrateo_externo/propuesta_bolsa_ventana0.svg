@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="760" viewBox="0 0 1000 760" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="1000" height="760" fill="#ffffff"/>
+  <text x="500" y="34" text-anchor="middle" font-size="22" font-weight="bold" fill="#1f2937">Pago BESS de la ventana 0 con los retiros de noviembre</text>
+  <text x="500" y="58" text-anchor="middle" font-size="14" fill="#4b5563">Hoy: el 31-10 se reparte con los retiros de octubre (por eso aparecen medidores que noviembre no tiene)</text>
+
+  <!-- Linea de tiempo -->
+  <text x="40" y="100" font-size="15" font-weight="bold" fill="#1f2937">Ventana 0 (empieza en la Hora 10 = 09:00)</text>
+  <rect x="40" y="112" width="380" height="54" fill="#fde68a" stroke="#b45309"/>
+  <text x="230" y="136" text-anchor="middle" font-size="14" fill="#78350f">31-10, Hora 10 a 24 (09:00 a 24:00)</text>
+  <text x="230" y="156" text-anchor="middle" font-size="13" fill="#78350f">bloques -60 … -1 (pedacito del mes anterior)</text>
+  <rect x="420" y="112" width="240" height="54" fill="#bfdbfe" stroke="#1d4ed8"/>
+  <text x="540" y="136" text-anchor="middle" font-size="14" fill="#1e3a8a">01-11, Hora 1 a 9 (00:00-09:00)</text>
+  <text x="540" y="156" text-anchor="middle" font-size="13" fill="#1e3a8a">bloques 1 … 36</text>
+  <rect x="660" y="112" width="300" height="54" fill="#e5e7eb" stroke="#6b7280"/>
+  <text x="810" y="136" text-anchor="middle" font-size="14" fill="#374151">resto de noviembre</text>
+  <text x="810" y="156" text-anchor="middle" font-size="13" fill="#374151">igual que hoy: cada cuarto con su prorrata</text>
+
+  <!-- Opcion A -->
+  <rect x="30" y="200" width="460" height="530" rx="10" fill="#f9fafb" stroke="#9ca3af"/>
+  <text x="260" y="228" text-anchor="middle" font-size="17" font-weight="bold" fill="#1f2937">Opción A: bolsa de la ventana 0</text>
+
+  <rect x="70" y="250" width="150" height="60" fill="#fde68a" stroke="#b45309"/>
+  <text x="145" y="275" text-anchor="middle" font-size="13" fill="#78350f">$ del 31-10</text>
+  <text x="145" y="295" text-anchor="middle" font-size="12" fill="#78350f">(bloques -60…-1)</text>
+  <text x="245" y="287" text-anchor="middle" font-size="22" fill="#1f2937">+</text>
+  <rect x="270" y="250" width="150" height="60" fill="#bfdbfe" stroke="#1d4ed8"/>
+  <text x="345" y="275" text-anchor="middle" font-size="13" fill="#1e3a8a">$ del 01-11 Hora 1 a 9</text>
+  <text x="345" y="295" text-anchor="middle" font-size="12" fill="#1e3a8a">(bloques 1…36)</text>
+  <line x1="245" y1="312" x2="245" y2="345" stroke="#1f2937" stroke-width="2"/>
+  <polygon points="238,343 252,343 245,355" fill="#1f2937"/>
+  <ellipse cx="245" cy="390" rx="120" ry="34" fill="#d1fae5" stroke="#047857"/>
+  <text x="245" y="386" text-anchor="middle" font-size="15" font-weight="bold" fill="#065f46">BOLSA ventana 0</text>
+  <text x="245" y="405" text-anchor="middle" font-size="12" fill="#065f46">una sola suma de $</text>
+  <line x1="245" y1="426" x2="245" y2="460" stroke="#1f2937" stroke-width="2"/>
+  <polygon points="238,458 252,458 245,470" fill="#1f2937"/>
+  <rect x="70" y="472" width="350" height="78" fill="#ffffff" stroke="#1d4ed8"/>
+  <text x="245" y="497" text-anchor="middle" font-size="13" fill="#1e3a8a">se reparte con los retiros de noviembre</text>
+  <text x="245" y="517" text-anchor="middle" font-size="13" fill="#1e3a8a">de esa ventana (01-11, bloques 1…36):</text>
+  <text x="245" y="539" text-anchor="middle" font-size="13" font-weight="bold" fill="#1e3a8a">kWh del medidor ÷ kWh de todos</text>
+  <text x="60" y="585" font-size="13" fill="#374151">• Los bloques 1…36 dejan de repartirse cuarto a</text>
+  <text x="60" y="603" font-size="13" fill="#374151">  cuarto: entran a la bolsa.</text>
+  <text x="60" y="627" font-size="13" fill="#374151">• Toda la ventana se trata igual (es un solo ciclo).</text>
+  <text x="60" y="651" font-size="13" fill="#374151">• Solo medidores de noviembre: Plabacom los encuentra.</text>
+  <text x="60" y="675" font-size="13" fill="#374151">• No hace falta el parquet de octubre ni el CSV de</text>
+  <text x="60" y="693" font-size="13" fill="#374151">  prorrata del mes anterior.</text>
+
+  <!-- Opcion B -->
+  <rect x="510" y="200" width="460" height="530" rx="10" fill="#f9fafb" stroke="#9ca3af"/>
+  <text x="740" y="228" text-anchor="middle" font-size="17" font-weight="bold" fill="#1f2937">Opción B: bolsa del 31-10 con todo el mes</text>
+
+  <rect x="665" y="250" width="150" height="60" fill="#fde68a" stroke="#b45309"/>
+  <text x="740" y="275" text-anchor="middle" font-size="13" fill="#78350f">$ del 31-10</text>
+  <text x="740" y="295" text-anchor="middle" font-size="12" fill="#78350f">(bloques -60…-1)</text>
+  <line x1="740" y1="312" x2="740" y2="345" stroke="#1f2937" stroke-width="2"/>
+  <polygon points="733,343 747,343 740,355" fill="#1f2937"/>
+  <ellipse cx="740" cy="390" rx="120" ry="34" fill="#d1fae5" stroke="#047857"/>
+  <text x="740" y="386" text-anchor="middle" font-size="15" font-weight="bold" fill="#065f46">BOLSA 31-10</text>
+  <text x="740" y="405" text-anchor="middle" font-size="12" fill="#065f46">una sola suma de $</text>
+  <line x1="740" y1="426" x2="740" y2="460" stroke="#1f2937" stroke-width="2"/>
+  <polygon points="733,458 747,458 740,470" fill="#1f2937"/>
+  <rect x="565" y="472" width="350" height="78" fill="#ffffff" stroke="#1d4ed8"/>
+  <text x="740" y="497" text-anchor="middle" font-size="13" fill="#1e3a8a">se reparte con los retiros de</text>
+  <text x="740" y="517" text-anchor="middle" font-size="13" fill="#1e3a8a">TODO noviembre (bloques 1…2.880):</text>
+  <text x="740" y="539" text-anchor="middle" font-size="13" font-weight="bold" fill="#1e3a8a">kWh del medidor en el mes ÷ kWh de todos</text>
+  <text x="540" y="585" font-size="13" fill="#374151">• Los bloques de noviembre siguen igual que hoy</text>
+  <text x="540" y="603" font-size="13" fill="#374151">  (cuarto a cuarto).</text>
+  <text x="540" y="627" font-size="13" fill="#374151">• Solo medidores de noviembre: Plabacom los encuentra.</text>
+  <text x="540" y="651" font-size="13" fill="#374151">• No hace falta el parquet de octubre ni el CSV de</text>
+  <text x="540" y="669" font-size="13" fill="#374151">  prorrata del mes anterior.</text>
+  <text x="540" y="693" font-size="13" fill="#374151">• Cambio más chico: solo toca los bloques -60…-1.</text>
+
+  <text x="500" y="750" text-anchor="middle" font-size="12" fill="#6b7280">En las dos, el total que se reparte es igual al pago del SAE (la prorrata suma 1) y todo queda con clave 2611.</text>
+</svg>

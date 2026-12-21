@@ -7781,6 +7781,110 @@ con Bloque_15min < 0, así que el aviso solo sale si de verdad se mezclan
 meses en los bloques del mes. E2E: sin el aviso, AAMM inferido 2611 y los
 mismos archivos de salida.
 
+## 2026-12-14 (4) — Diagnóstico de la ventana del mes anterior sin correr el prorrateo
+
+El usuario necesita confirmar la causa del error del triplete sin correr todo
+el prorrateo (hay mucha plata en juego).
+`desarrollo/prorrateo_externo/Diagnostico_ventana_mes_anterior.py` se deja
+en la carpeta del v11, usa los mismos nombres de archivo y solo lee. Escribe
+un único Excel, `Diagnostico_ventana_mes_anterior_AAMM.xlsx`.
+
+1. Para cada medidor (clave + Suministrador) del CSV del mes anterior que
+   está en el parquet del mes, compara barra, tensión, Retiro y Tipo como
+   los leía el v11 anterior (mayúscula exacta, textos recortados). Lista los
+   que se duplicaban y por qué columna, para compararlos con el mensaje de
+   error. Revisa que el propio parquet del mes tenga una sola combinación
+   por medidor, que es lo único que podría duplicar con el v11 corregido.
+   Avisa si la llave quedaba vacía (`medidor`/`clave`), que es otro error.
+2. La plata: que los bloques < 0 del SAE con pago tengan prorrata, que la
+   Prorrata de cada cuarto del CSV sume 1 (la del parquet del mes como
+   referencia), y el pago del SAE contra lo repartido.
+
+Probado con las variantes del E2E: detecta la columna en cada caso (Tipo,
+Retiro, tipo) y 0 en el normal. Con un cuarto quitado y otro al 90 %
+informa 1 sin prorrata, 1 que no suma 1, y una diferencia de -1.100 sobre
+60.000.
+
+## 2026-12-15 — Plabacom: medidores del mes anterior que no están en el balance del mes
+
+Al publicar la 9 de noviembre, Plabacom no encuentra en el balance de energía
+del mes los medidores que solo existían en octubre: según el diagnóstico, 763
+de los 38.126 de la ventana. Con la ventana del mes anterior van en la 9 con
+2611 y la homologación falla. Pedido urgente del usuario: capturarlos sin
+volver a correr el prorrateo.
+
+`desarrollo/prorrateo_externo/Separar_medidores_mes_anterior.py` se deja
+en la carpeta del v11. Lee la 9 ya generada y solo la columna de la clave
+del parquet del mes. Escribe dos archivos en 02 Salida, sin tocar la 9:
+- `_solo_mes`: las filas con medidor en el balance del mes;
+- `_medidores_mes_anterior`: el resto, con su plata, para decidir dónde se
+  publica.
+
+Las líneas se copian tal cual, mismo encabezado. Se detiene sin escribir si
+las dos partes no suman la original por Tipo_pago, o si algún medidor
+separado trae un Tipo_pago distinto de BESS. E2E: 17 filas, 15 + 2 (OCT C,
+45.000), mismas líneas y totales por Tipo_pago.
+
+Pendiente, decisión del usuario: dónde se publica la plata de esos
+medidores. Si se cambia en el v11, que a esos medidores no los cruce con el
+mes, va en una próxima versión.
+
+## 2026-12-15 (2) — La 9: la plata de los medidores del mes anterior que no están en el mes va a los del mes
+
+Cambio de planes del usuario:
+- La 11 y lo que paga cada suministrador (PAGO_EMPRESAS de la 4) quedan tal
+  cual.
+- La 9, el reporte para que los suministradores cobren a sus clientes y que
+  Plabacom homologa contra el balance del mes, se reparte en los medidores
+  del mes, lo más fiel posible a la prorrata original.
+
+Decisiones del usuario: "mismo medidor" = misma clave y Suministrador; la
+plata de un medidor que no está se reparte en el mismo Suministrador; la
+proporción son los kWh del mes.
+
+v11, sección 7.1, después del group_query y antes del check del triplete:
+- un medidor del mes anterior que está en el mes conserva su plata;
+- uno que no está sale de la 9 y su plata (solo BESS; si trae otro
+  Tipo_pago, se detiene) va a los medidores del mes de su mismo
+  Suministrador, según Medida_kWh del mes en el parquet;
+- si el Suministrador no tiene medidores en el mes, va a todos los del mes
+  y queda un aviso en el log. En ese caso la 9 de ese Suministrador ya no
+  coincide con lo que paga en la 4.
+
+Controles que detienen la corrida: el total por Tipo_pago se conserva y, si
+no hubo ese caso, el total por Suministrador también. Detalle de lo
+repartido en `02 Salida/9_Pagos_Retiros_AAMM_reparto_mes_anterior.csv`.
+
+E2E con un medidor de octubre de SUM A que no está en noviembre y un
+Suministrador (OCT C) sin medidores en noviembre: cuadra a mano (A1 =
+12.576 + 15.000 + 7.500 + 10.000 = 45.076), total 729.362, sin
+duplicados. Contra el v11 anterior, todas las hojas de la 4 son idénticas
+salvo PAGO_RETIRO. `Separar_medidores_mes_anterior.py` ya no hace falta con
+este v11.
+
+## 2026-12-15 (3) — v12: informe Excel del reparto del mes anterior
+
+- Cada corrida con prorrata del mes anterior deja en `logs_pipeline/reparto_mes_anterior_AAMM_fecha.xlsx`:
+  - **Resumen**: plata del mes (bloques ≥ 1) y del mes anterior (bloques < 0) por Tipo_pago; medidores de la ventana, cuántos están en el mes y cuántos no; plata que conservan y plata de los que no están, separada en "mismo Suministrador" y "todos los medidores del mes"; control del total de la 9 antes/después.
+  - **Por Suministrador**: plata del mes anterior según la prorrata original, lo que conservan, lo de medidores que no están, cuántos, dónde se reparte, y la 9 antes/después.
+  - **Medidores que no están**, **Lo que recibe cada medidor** y **Reparto por medidor** (kWh, peso, monto; se omite si pasa del límite de filas de Excel).
+- Si el Excel falla, la 9 sigue (es un informe) y queda el aviso en el log.
+- E2E: huerfano_mismo y nada dan los mismos montos revisados a mano.
+
+## 2026-12-15 (4) — v12
+
+- El reparto del mes anterior en la 9 (7.1) y el informe Excel pasan a `Prorratea_Sobrecostos_CO_modificado_v12.py`.
+- `..._v11.py` queda como está en main (ventana 0 con prorrata del mes anterior, sin reparto en la 9).
+
+## 2026-12-21 — v12: caso 3 del reparto del mes anterior en la 9
+
+- Reglas para un medidor (clave + Suministrador) de la ventana del mes anterior que no está en el mes, siempre según kWh del mes:
+  - a) su Suministrador sigue en el mes: entre los medidores de ese Suministrador (también si la clave pasó a otro Suministrador: decidido así por el usuario, por ahora);
+  - b) **nuevo**: el Suministrador ya no está pero la clave sigue con otro(s) Suministrador(es): a esa clave, dividida entre sus Suministradores actuales según sus kWh en esa clave;
+  - c) no están ni el Suministrador ni la clave: entre todos los medidores del mes.
+- Excel: el Resumen separa a/b/c; Reparto por medidor trae "clave de origen".
+- E2E nuevo `clave_sigue` (C1 de OCT C sigue en nov con SUM A 5.760 kWh y SUM B 1.920 kWh): 30.000 → 22.500 / 7.500; C2 15.000 a todos por kWh; total 729.362. Los casos anteriores dan lo mismo (A1 45.076, A2 30.076, B1 22.576).
+
 ## 2026-12-21 (1) — Cuadro de Impacto FD en E Costos y RE545 (obs. O2026-0053465)
 
 - Observación de Engie: el 11_ no muestra los descuentos por factor de
