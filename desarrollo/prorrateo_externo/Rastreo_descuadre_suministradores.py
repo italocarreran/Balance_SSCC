@@ -224,7 +224,13 @@ def main():
     llaves = ["Suministrador", "Tipo"]
     tabla = por_sum
     if nueve_arch is not None:
-        tabla = tabla.merge(nueve_arch, on=llaves, how="outer")
+        # La 9 sale con el Suministrador recortado (v12: str.strip antes de
+        # exportar); la 11 no. Se cruza la 9 por el nombre recortado.
+        tabla["_s9"] = tabla["Suministrador"].astype(str).str.strip()
+        nueve_arch = nueve_arch.assign(_s9=nueve_arch["Suministrador"].astype(str).str.strip())
+        tabla = tabla.merge(nueve_arch.drop(columns="Suministrador"), on=["_s9", "Tipo"], how="outer")
+        tabla["Suministrador"] = tabla["Suministrador"].fillna(tabla["_s9"])
+        tabla = tabla.drop(columns="_s9")
     if once_arch is not None:
         tabla = tabla.merge(once_arch, on=llaves, how="outer")
     for c in ("nueve_recalc", "once_recalc", "nueve_archivo", "once_archivo"):
@@ -320,7 +326,7 @@ def main():
             coord = coord.rename(columns={"Nombre Corto": "Suministrador"})
             nombres = set(coord["Suministrador"].astype(str).str.strip())
             sums = tot_sum[["Suministrador", "9 recalculada (Prorrata)"]]
-            sum_sin_coord = sums[~sums["Suministrador"].astype(str).isin(nombres)]
+            sum_sin_coord = sums[~sums["Suministrador"].astype(str).str.strip().isin(nombres)]
         except Exception as e:  # noqa: BLE001
             aviso(f"No pude leer {COORD_XLSX}: {e}")
 
