@@ -225,6 +225,13 @@ def calcular_bk_bl_bm_bs_re545(df_re545):
     )
 
 
+def _ventana_anterior(ventana):
+    """La ventana T-1 (numerica), o la misma si no es un numero."""
+
+    numero = pd.to_numeric(pd.Series([ventana]), errors="coerce").iloc[0]
+    return ventana if pd.isna(numero) else numero - 1
+
+
 def calcular_componentes_re545(
     df_re545, df_resumen_re545, dic_factor, registrar=print
 ):
@@ -364,35 +371,44 @@ def calcular_componentes_re545(
         + pd.to_numeric(df["Energia_Negativa"], errors="coerce").fillna(0.0)
     )
 
-    bx = pd.Series([dic_bf.get(clave, 0.0) for clave in claves], index=df.index)
-
-    bz = pd.Series(
+    # --- BX, BY, BZ: la energia de la ultima hora de la ventana T que
+    # se identifica en T+1 (RE545, Componente 2, numeral 3 b; obs.
+    # O2026-0053532, AES). Si el flag de la ventana es 1, se cuentan sus
+    # inyecciones reales en orden cronologico hasta completar el Margen
+    # ultima hora de la ventana ANTERIOR (BX) o hasta el primer retiro.
+    # Antes (la macro) eran 8 kWh fijos por cuarto con inyeccion >= 0,
+    # sin tope y sin cortar en el primer retiro.
+    bx = pd.Series(
         [
-            (0.0 if _pos(bw)[posicion] < 0 else 8.0)
-            * dic_bg.get(claves[posicion], 0.0)
-            for posicion in range(n)
+            dic_bf.get(_clave_grupo_re545(central, _ventana_anterior(ventana)), 0.0)
+            for central, ventana in zip(df["clave"], br)
         ],
         index=df.index,
     )
 
-    # --- BY: suma de los BZ ANTERIORES del grupo (BZ ya esta) ---
     by = [0.0] * n
+    bz = [0.0] * n
     acumulado_bz = {}
+    con_retiro = set()
 
     for posicion in range(n):
 
         clave = claves[posicion]
+        by[posicion] = acumulado_bz.get(clave, 0.0)
+        inyeccion = float(_pos(bw)[posicion])
 
-        if _pos(bw)[posicion] < 0:
-            by[posicion] = float(_pos(bx)[posicion])
-        else:
-            by[posicion] = acumulado_bz.get(clave, 0.0)
+        if inyeccion < 0:
+            con_retiro.add(clave)
 
-        acumulado_bz[clave] = acumulado_bz.get(clave, 0.0) + float(
-            _pos(bz)[posicion]
-        )
+        if dic_bg.get(clave, 0.0) and clave not in con_retiro:
+            bz[posicion] = max(
+                0.0, min(inyeccion, float(_pos(bx)[posicion]) - by[posicion])
+            )
+
+        acumulado_bz[clave] = by[posicion] + bz[posicion]
 
     by = pd.Series(by, index=df.index)
+    bz = pd.Series(bz, index=df.index)
 
     ca = bu + bz
     cc = ca * bm_num

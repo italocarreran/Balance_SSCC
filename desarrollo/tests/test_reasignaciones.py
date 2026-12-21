@@ -96,8 +96,10 @@ class TestReasignaciones(unittest.TestCase):
             _fila_7(21, "10:00", "11:00", "CSF(+)", "PFV-ELENA", 30, "PE-SANJUAN"),
             # Dos tramos seguidos en la misma hora: gana el mayor (no se
             # suman ni se ponderan); dos a la vez se suman.
-            _fila_7(1, "02:00", "02:35", "CTF(+)", "SAE-DEL-DESIERTO", 26, "PE-UNO"),
-            _fila_7(1, "02:35", "03:00", "CTF(+)", "SAE-DEL-DESIERTO", 37, "PE-UNO"),
+            _fila_7(1, "02:00", "02:35", "CSF(-)", "SAE-DEL-DESIERTO", 26, "PE-UNO"),
+            _fila_7(1, "02:35", "03:00", "CSF(-)", "SAE-DEL-DESIERTO", 37, "PE-UNO"),
+            # CTF no es de los BESS: no va al cuadro aunque haya BESS.
+            _fila_7(3, "05:00", "06:00", "CTF(+)", "SAE-DEL-DESIERTO", 20, "PE-UNO"),
             _fila_7(2, "09:05", "10:00", "CSF(+)", "SAE-DEL-DESIERTO", 50, "PE-UNO"),
             _fila_7(2, "09:05", "10:00", "CSF(+)", "SAE-DEL-DESIERTO", 54, "PE-DOS"),
             _fila_7(1, "01:00", "02:00", "CTF(+)", "TOCOPILLA U16", 16, "RUCATAYO"),
@@ -126,8 +128,9 @@ class TestReasignaciones(unittest.TestCase):
         self.assertEqual(fila[R.COLUMNA_MINUTOS], 53)
         self.assertEqual(fila["Energía SSCC"], 75)
         self.assertEqual(fila[R.COLUMNA_ROL_BESS], R.ROL_REEMPLAZANTE)
-        self.assertEqual(c2.loc[("SAE-DEL-DESIERTO", 3, "CTF(+)"), "Energía SSCC"], 37)
-        self.assertEqual(c2.loc[("SAE-DEL-DESIERTO", 3, "CTF(+)"), R.COLUMNA_MINUTOS], 60)
+        self.assertEqual(c2.loc[("SAE-DEL-DESIERTO", 3, "CSF(-)"), "Energía SSCC"], 37)
+        self.assertEqual(c2.loc[("SAE-DEL-DESIERTO", 3, "CSF(-)"), R.COLUMNA_MINUTOS], 60)
+        self.assertFalse(self.c2["Concepto"].str.startswith("CTF").any())
         self.assertEqual(c2.loc[("SAE-DEL-DESIERTO", 24 + 10, "CSF(+)"), "Energía SSCC"], 104)
         # El parque reemplaza a la bateria: reemplazo, rol "Reemplazada".
         fila = c2.loc[("PFV-ELENA", 19 * 24 + 11, "CSF(+)")]
