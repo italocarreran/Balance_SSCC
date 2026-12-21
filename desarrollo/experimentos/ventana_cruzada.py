@@ -372,8 +372,8 @@ def partes_nombre(ruta):
 def _preparar(trabajo, ruta_11, aamm, auxiliares, anterior=None):
     """Carpeta de trabajo con la copia del 11_ (y del anterior en 'Mes anterior/')."""
 
-    if trabajo.exists():
-        shutil.rmtree(trabajo)
+    # Carpeta nueva en cada corrida: no se borra la anterior (en OneDrive
+    # borrarla puede dar "Acceso denegado", reporte del usuario 2026-12-21).
     trabajo.mkdir(parents=True)
     # Con el nombre que busca el programa (sin Preliminar/Definitivo).
     shutil.copy2(ruta_11, trabajo / nucleo.nombre_salida(aamm))
@@ -407,6 +407,7 @@ def main(ruta_planilla, trabajo=None, escribir=print):
         )
     aamm_ant, sufijo_ant = partes_nombre(anterior)
     trabajo = Path(trabajo or ruta.parent / "Log" / "experimento_ventana_cruzada")
+    trabajo = trabajo / time.strftime("%Y%m%d_%H%M%S")
     auxiliares = ruta.parent / "Auxiliares"
 
     inicio = time.time()
