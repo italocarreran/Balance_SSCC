@@ -549,6 +549,10 @@ def main():
         label_cambio_hora.config(fg=COLOR_AVISO if hay else COLOR_NEUTRO)
         return texto, hay
 
+    # Lo que se define mas abajo y refrescar_balance tiene que llamar
+    # (el boton de bloqueo sigue a lo elegido en las casillas).
+    ganchos = {}
+
     def refrescar_balance(*_):
         """La ruta y los dos botones segun lo elegido en las casillas."""
 
@@ -575,6 +579,8 @@ def main():
                 bg=COLOR_AVISO, fg="white", font=("Segoe UI", 9, "bold"),
             )
         mostrar_cambio_hora()
+        if "bloqueo" in ganchos:
+            ganchos["bloqueo"]()
 
     COLOR_FONDO_BOTON = btn_examinar_balance.cget("bg")
 
@@ -905,8 +911,23 @@ def main():
         aamm = var_aamm.get().strip()
         return clave_balance(aamm, var_proceso.get()) if aamm else None
 
+    def balance_del_boton():
+        """
+        (carpeta, clave, nombre) del balance elegido en las casillas: el
+        que se ve arriba. Bloquear/Desbloquear actua sobre ese. carpeta
+        '' si no tiene.
+        """
+
+        aamm, proceso, nombre = seleccion()
+        if not aamm or not proceso:
+            return "", None, nombre
+        return carpeta_del_balance(aamm, proceso), clave_balance(aamm, proceso), nombre
+
     def actualizar_bloqueo():
-        """Lee el bloqueo del CRA del balance abierto y pinta el boton."""
+        """
+        Lee el bloqueo del CRA del balance abierto (frena sus procesos) y
+        pinta el boton segun el balance elegido en las casillas.
+        """
 
         base = var_base.get()
         hay_caso = bool(base) and Path(base).is_dir()
@@ -918,16 +939,27 @@ def main():
             )
             if hay_caso else None
         )
-        if bloqueo["info"] is not None:
+        # El boton sigue al balance ELEGIDO EN LAS CASILLAS (el que se ve
+        # arriba), como en el BESS.
+        ruta_sel, clave_sel, _ = balance_del_boton()
+        info = (
+            bloqueo_nucleo.info_bloqueo(
+                ruta_sel, raiz=raiz_bloqueo(ruta_sel), balance=clave_sel,
+            )
+            if ruta_sel else None
+        )
+        if info is not None:
             btn_bloqueo.config(text="Desbloquear caso", bg="#b00020", fg="white",
                                font=("Segoe UI", 9, "bold"))
         else:
             btn_bloqueo.config(text="Bloquear caso", bg=COLOR_FONDO_BOTON, fg="black",
                                font=("Segoe UI", 9))
         btn_bloqueo.config(
-            state="normal" if hay_caso and not corriendo["activo"] else "disabled"
+            state="normal" if ruta_sel and not corriendo["activo"] else "disabled"
         )
         habilitar_botones(not corriendo["activo"])
+
+    ganchos["bloqueo"] = actualizar_bloqueo
 
     def revisar(*_):
         ruta = var_base.get()
@@ -1068,18 +1100,18 @@ def main():
         log("Carpetas revisadas de nuevo.")
 
     def alternar_bloqueo():
-        """Bloquea o desbloquea el CRA del caso abierto (pregunta antes)."""
+        """
+        Bloquea o desbloquea el CRA del balance elegido en las casillas
+        (el que se ve arriba, este abierto o no). Pregunta antes.
+        """
 
-        base = var_base.get()
+        base, balance, nombre = balance_del_boton()
         if corriendo["activo"] or not base or not Path(base).is_dir():
             return
-        ano, mes = ano_mes_de(var_aamm.get())
-        nombre = nombre_balance(ano, mes, var_proceso.get()) or Path(base).name
         raiz = raiz_bloqueo(base)
-        balance = balance_abierto()
-        actualizar_bloqueo()
+        info = bloqueo_nucleo.info_bloqueo(base, raiz=raiz, balance=balance)
         try:
-            if bloqueo["info"] is None:
+            if info is None:
                 if not messagebox.askyesno(
                     "Bloquear caso",
                     f"¿Bloquear el CRA de {nombre}?\n\n{base}\n\nMientras "
@@ -1100,7 +1132,7 @@ def main():
                 if not messagebox.askyesno(
                     "Desbloquear caso",
                     f"¿Desbloquear el CRA de {nombre}?\n\n{base}\n\n"
-                    f"{texto_de_quien_bloquea(bloqueo['info'], balance)}"
+                    f"{texto_de_quien_bloquea(info, balance)}"
                     f"Se van a poder volver a correr sus procesos y cambiar sus "
                     f"resultados.",
                     icon="warning",

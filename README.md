@@ -246,10 +246,10 @@ python Herramientas/Reorganizar_Carpetas.py
      `CASO_BLOQUEADO_<AAMM>_<proceso>.txt` (por ejemplo
      `CASO_BLOQUEADO_2603_Preliminar.txt`) en `<mes>/BESS/` (dice quién y
      cuándo): viaja con la carpeta, así que lo ve cualquiera que la abra,
-     en cualquier PC. Bloquear el Preliminar no bloquea el Definitivo,
-     aunque su carpeta se haya armado copiando la del Preliminar. Si otro
-     balance se abre en la **misma** carpeta del bloqueado (no una copia),
-     también queda bloqueado, para no pisarlo. Un `CASO_BLOQUEADO.txt` de
+     en cualquier PC. Bloquear el Preliminar no bloquea el Definitivo
+     (como si fueran meses distintos), aunque su carpeta se haya armado
+     copiando la del Preliminar. El botón actúa sobre el balance **elegido
+     en las listas** (el que se ve arriba), esté abierto o no. Un `CASO_BLOQUEADO.txt` de
      antes (sin proceso) bloquea cualquier balance de esa carpeta hasta
      desbloquearlo. El CRA tiene el mismo bloqueo, aparte, en `<mes>/CRA/`.
    - Debajo del diagrama, justo arriba del registro, están **Ejecutar todo**

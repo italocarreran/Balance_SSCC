@@ -65,16 +65,14 @@ class TestArchivoDeBloqueo(unittest.TestCase):
             # El Preliminar sigue bloqueado.
             self.assertTrue(nucleo.esta_bloqueado(pre, balance="2603_Preliminar"))
 
-    def test_otro_balance_en_la_misma_carpeta_tambien_queda_bloqueado(self):
-        # Correr el Definitivo en la MISMA carpeta del Preliminar
-        # bloqueado pisaria lo del Preliminar.
+    def test_el_bloqueo_es_solo_de_su_balance(self):
+        # "solo aplica que el bloqueo sea por ruta segun AAMM+etapa".
         with tempfile.TemporaryDirectory() as carpeta:
             base = Path(carpeta)
             (base / nucleo.CARPETA_BESS).mkdir()
             nucleo.bloquear(base, quien="yo", balance="2603_Preliminar")
-            info = nucleo.info_bloqueo(base, balance="2603_Definitivo")
-            self.assertIsNotNone(info)
-            self.assertEqual(info["balance"], "2603_Preliminar")
+            self.assertIsNone(nucleo.info_bloqueo(base, balance="2603_Definitivo"))
+            self.assertIsNone(nucleo.info_bloqueo(base, balance="2604_Preliminar"))
 
     def test_el_bloqueo_de_antes_bloquea_cualquier_balance(self):
         with tempfile.TemporaryDirectory() as carpeta:
@@ -185,6 +183,38 @@ class TestVentanaBloqueo(unittest.TestCase):
         self.assertFalse(nucleo.esta_bloqueado(self.caso))
         self.assertTrue(all(self._estado(b) == "normal" for b in self._botones_del_arbol()))
         self.assertEqual(self._estado(self._boton("Ejecutar todo")), "normal")
+
+    def _elegir_proceso(self, proceso):
+        for w in self._todos():
+            if w.winfo_class() == "TCombobox" and "Definitivo" in w.cget("values"):
+                w.set(proceso)
+                self.root.update()
+                return
+        self.fail("no hay lista de procesos")
+
+    def test_bloquea_el_balance_elegido_no_el_abierto(self):
+        # Pedido 2026-12-21: abierto el Definitivo, con Preliminar elegido
+        # en las listas, "Bloquear caso" bloqueaba el Definitivo.
+        dfn = Path(self.tmp.name) / "Caso 2610 Definitivo"
+        for sub in nucleo.SUBCARPETAS_CASO:
+            (dfn / sub).mkdir(parents=True, exist_ok=True)
+        self.cfg["carpetas_por_periodo"] = {
+            "2610_Preliminar": str(self.caso), "2610_Definitivo": str(dfn),
+        }
+        self._elegir_proceso("Definitivo")
+        self.assertEqual(self._estado(self._boton("Bloquear caso")), "normal")
+        with mock.patch.object(self.app.messagebox, "askyesno", return_value=True):
+            self._boton("Bloquear caso").invoke()
+        self.root.update()
+        # Quedo bloqueado el Definitivo (el elegido), no el Preliminar (el
+        # abierto), que sigue corriendo.
+        self.assertTrue(nucleo.esta_bloqueado(dfn, balance="2610_Definitivo"))
+        self.assertFalse(nucleo.esta_bloqueado(self.caso, balance="2610_Preliminar"))
+        self.assertEqual(self._estado(self._boton("Ejecutar todo")), "normal")
+        self._boton("Desbloquear caso")          # el boton sigue al elegido
+        # Volver a elegir el Preliminar: su boton dice Bloquear.
+        self._elegir_proceso("Preliminar")
+        self._boton("Bloquear caso")
 
     def test_si_se_cancela_no_se_bloquea(self):
         with mock.patch.object(self.app.messagebox, "askyesno", return_value=False):
