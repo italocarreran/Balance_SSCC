@@ -79,6 +79,13 @@ ULTIMO_PERIODO_DIA_1 = INICIO_VENTANA - 1
 # Ventana que se le da a la parte del mes anterior en el escenario 4.
 VENTANA_PARTE_ANTERIOR = -1
 
+# Columnas (nombres internos de Calculo RE545) de la hoja de filas.
+FILAS_DIAGNOSTICO = (
+    "clave", "Mes", "Dia", "Hora", "Minutos", "T", "R", "CMg", "S",
+    "Energia_Positiva", "Energia_Negativa", "SoC", "AU",
+    "BI", "BJ", "BM", "BS", "BN", "BO", "BU", "CC", "CE",
+)
+
 C_HOY = "1. Hoy: ventana completa, pagada en el mes siguiente"
 C_REAL_ANT = "2. Mirar adelante real: parte mes anterior"
 C_REAL_MES = "2. Mirar adelante real: parte mes"
@@ -349,6 +356,15 @@ def escenarios(captura_mes, subastas_anterior, anio, mes, escribir=print):
     tabla.index.name = "Central"
     tabla.loc["TOTAL"] = tabla.sum()
     escenarios.ultimo_detalle = pd.concat(detalles, ignore_index=True)
+    # Filas de la ventana 0 (completa y partida), para revisar la curva.
+    columnas = [c for c in FILAS_DIAGNOSTICO if c in base.columns or c in df_par.columns]
+    filas_base = base.loc[ventana_0, [c for c in columnas if c in base.columns]].copy()
+    filas_base.insert(0, "Escenario", "1-2. Completa")
+    filas_par = df_par.loc[
+        t_par.isin([VENTANA_PARTE_ANTERIOR, 0]), [c for c in columnas if c in df_par.columns]
+    ].copy()
+    filas_par.insert(0, "Escenario", "4. Parciales")
+    escenarios.ultimas_filas = pd.concat([filas_base, filas_par], ignore_index=True)
     return tabla, estimado
 
 
@@ -431,6 +447,7 @@ def main(ruta_planilla, trabajo=None, escribir=print):
     with pd.ExcelWriter(final) as w:
         tabla.to_excel(w, sheet_name="Por central")
         escenarios.ultimo_detalle.to_excel(w, sheet_name="Detalle por ventana", index=False)
+        escenarios.ultimas_filas.to_excel(w, sheet_name="Filas ventana 0", index=False)
         estimado.to_excel(w, sheet_name="FD y FMA estimado", index=False)
         pd.DataFrame({"Supuestos": SUPUESTOS}).to_excel(w, sheet_name="Supuestos", index=False)
 
