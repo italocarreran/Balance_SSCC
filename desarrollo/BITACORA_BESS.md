@@ -7780,3 +7780,28 @@ omitirlo en ese caso. `infer_aamm_from_fecha_hora` ya no cuenta las filas
 con Bloque_15min < 0, así que el aviso solo sale si de verdad se mezclan
 meses en los bloques del mes. E2E: sin el aviso, AAMM inferido 2611 y los
 mismos archivos de salida.
+
+## 2026-12-21 (1) — Cuadro de Impacto FD en E Costos y RE545 (obs. O2026-0053465)
+
+- Observación de Engie: el 11_ no muestra los descuentos por factor de
+  desempeño. Pedido del usuario: "se puede agregar un último cuadro de cada
+  lado, con el impacto FD. Cuadro N°5: Impacto FD (FD=1 - FD real)".
+- Con el método nuevo el FD entra antes de valorizar (E Costos: energía de
+  carga y descarga, AM:AQ → AS/AT; RE545: la reserva, FD de cada fila de
+  Subastas → AU), y después vienen la curva, el máximo y el piso en 0: el
+  descuento no sale fila a fila. `nucleo/impacto_fd.py` repite el cálculo
+  desde donde entra el FD con FD = 1 (E Costos: AS:BC; RE545: AC:AU, resumen
+  por central + ventana y BI:CE; el FMA no cambia) y compara por central +
+  ventana: Monto con FD = 1, Monto con FD real, Impacto FD (la resta). El
+  escenario corre en silencio (sin repetir avisos ni alertas).
+- En la hoja: Cuadro N° 5 en las dos. En RE545 va antes del resumen por
+  central y ventana, que pasa a ser el N° 6 (pedido del usuario: "antes del
+  resumen mejor"). Total en la fila 1 de las tres
+  columnas (Impacto FD en verde). `calcular_hoja_re545` devuelve ahora 4
+  cosas (la cuarta, el cuadro).
+- La última ventana del mes sigue en 0 en los dos escenarios (pendiente).
+
+**Verificación:** `test_impacto_fd.py` (6: E Costos y RE545 con FD < 1 dan
+impacto = FD=1 − real, con FD = 1 el impacto es 0, la hoja real no se toca,
+la última ventana sigue en 0). Corrida de punta a punta del caso de
+`test_antecedentes_sae`: el cuadro sale en las dos hojas. Suite completa OK.

@@ -57,6 +57,7 @@ Script/
         re545_reservas.py      <- RE545 AC:AT y AU
         re545_resumen.py       <- RE545 AW:BG y BV
         re545_componentes.py   <- RE545 BI:CE
+        impacto_fd.py          <- cuadro Impacto FD de E Costos y RE545: mismo calculo con FD = 1, por central + ventana (obs. O2026-0053465)
         prorrata_retiros.py    <- prorrata 15-min: quien paga, cuarto a cuarto
         compensacion.py        <- quien recibe: por central/ciclo, por central y por empresa
         equivalencias.py       <- buscar una central con todos sus nombres del Diccionario (aviso DIC-002)
