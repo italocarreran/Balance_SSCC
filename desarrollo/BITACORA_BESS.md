@@ -7875,3 +7875,12 @@ este v11.
 
 - El reparto del mes anterior en la 9 (7.1) y el informe Excel pasan a `Prorratea_Sobrecostos_CO_modificado_v12.py`.
 - `..._v11.py` queda como está en main (ventana 0 con prorrata del mes anterior, sin reparto en la 9).
+
+## 2026-12-21 — v12: caso 3 del reparto del mes anterior en la 9
+
+- Reglas para un medidor (clave + Suministrador) de la ventana del mes anterior que no está en el mes, siempre según kWh del mes:
+  - a) su Suministrador sigue en el mes: entre los medidores de ese Suministrador (también si la clave pasó a otro Suministrador: decidido así por el usuario, por ahora);
+  - b) **nuevo**: el Suministrador ya no está pero la clave sigue con otro(s) Suministrador(es): a esa clave, dividida entre sus Suministradores actuales según sus kWh en esa clave;
+  - c) no están ni el Suministrador ni la clave: entre todos los medidores del mes.
+- Excel: el Resumen separa a/b/c; Reparto por medidor trae "clave de origen".
+- E2E nuevo `clave_sigue` (C1 de OCT C sigue en nov con SUM A 5.760 kWh y SUM B 1.920 kWh): 30.000 → 22.500 / 7.500; C2 15.000 a todos por kWh; total 729.362. Los casos anteriores dan lo mismo (A1 45.076, A2 30.076, B1 22.576).
