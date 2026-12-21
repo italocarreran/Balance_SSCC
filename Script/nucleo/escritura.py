@@ -46,6 +46,11 @@ from .reasignaciones import (
     TITULO_CUADRO_1 as TITULO_CUADRO_1_SUBASTAS,
     TITULO_CUADRO_2 as TITULO_CUADRO_2_SUBASTAS,
 )
+from .impacto_fd import (
+    COL_IMPACTO as COL_IMPACTO_FD,
+    COLUMNAS_PLATA as COLUMNAS_PLATA_IMPACTO_FD, NOTAS_IMPACTO_FD,
+    TITULO_IMPACTO_FD,
+)
 from .lectura import (
     TITULO_CENTRALES_DICCIONARIO, TITULO_CENTRALES_RESUMEN, titulo_de_cuadro,
 )
@@ -590,6 +595,8 @@ def escribir_pagos_bess(
     df_ecostos=None,
     df_re545=None,
     df_resumen_re545=None,
+    df_impacto_ecostos=None,
+    df_impacto_re545=None,
     df_compensacion_detalle=None,
     df_compensacion_central=None,
     df_compensacion_empresa=None,
@@ -612,7 +619,9 @@ def escribir_pagos_bess(
     Costos" (si se pasa df_ecostos), "Calculo RE545" (si se pasa
     df_re545, con la tabla resumen df_resumen_re545 al lado si
     tambien se pasa), COMPENSACION_CENTRAL, PRORRATA_RETIROS y el
-    Resumen.
+    Resumen. df_impacto_ecostos / df_impacto_re545: el cuadro de
+    Impacto FD de cada hoja de calculo (impacto_fd.py), como su ultimo
+    cuadro.
 
     Es el mismo archivo que escribe escribir_salida() con las hojas de
     entrada (el usuario pidio combinarlos): las hojas de entrada que
@@ -687,8 +696,8 @@ def escribir_pagos_bess(
         if HOJA_CALCULO_ECOSTOS in regenerar:
             if df_ecostos is not None:
                 escritas.append(HOJA_CALCULO_ECOSTOS)
-                letras_e_costos = _escribir_cuadros_e_costos(
-                    writer, df_ecostos
+                letras_e_costos, impacto_e_costos = _escribir_cuadros_e_costos(
+                    writer, df_ecostos, df_impacto_ecostos
                 )
         else:
             _preservar_o_avisar(writer, HOJA_CALCULO_ECOSTOS)
@@ -696,8 +705,10 @@ def escribir_pagos_bess(
         if HOJA_CALCULO_RE545 in regenerar:
             if df_re545 is not None:
                 escritas.append(HOJA_CALCULO_RE545)
-                letras_re545, resumen_re545 = _escribir_cuadros_re545(
-                    writer, df_re545, df_resumen_re545
+                letras_re545, resumen_re545, impacto_re545 = (
+                    _escribir_cuadros_re545(
+                        writer, df_re545, df_resumen_re545, df_impacto_re545
+                    )
                 )
         else:
             _preservar_o_avisar(writer, HOJA_CALCULO_RE545)
@@ -769,6 +780,7 @@ def escribir_pagos_bess(
             ws_e_costos = writer.sheets[HOJA_CALCULO_ECOSTOS]
             ws_e_costos.freeze_panes = PANEL_E_COSTOS
             _terminar_e_costos(ws_e_costos, letras_e_costos, len(df_ecostos))
+            _totales_impacto_fd(ws_e_costos, impacto_e_costos)
             # Formulas sin valor guardado: que Excel las calcule al abrir.
             writer.book.calculation.fullCalcOnLoad = True
         if HOJA_COMPENSACION_CENTRAL in escritas:
@@ -782,6 +794,7 @@ def escribir_pagos_bess(
                 ws_re545, letras_re545, df_re545, resumen_re545,
                 0 if df_resumen_re545 is None else len(df_resumen_re545),
             )
+            _totales_impacto_fd(ws_re545, impacto_re545)
             writer.book.calculation.fullCalcOnLoad = True
         crono.tramo("formato (encabezados, anchos, numeros, marco)")
         filas_rapidas = _rellenos_de(writer.book)
@@ -858,20 +871,75 @@ def _escribir_cuadros(writer, hoja, df, cuadros, origen):
     return letras, columna
 
 
-def _escribir_cuadros_e_costos(writer, df_ecostos):
-    """Calculo E Costos en sus cuadros (CUADROS_CALCULO_E_COSTOS)."""
+def _escribir_impacto_fd(writer, hoja, df_impacto, numero, columna):
+    """
+    El cuadro de Impacto FD (obs. O2026-0053465) como ultimo cuadro de
+    la hoja, desde 'columna'. Devuelve (columna, filas) para ponerle
+    los totales al final, o None si no hay cuadro.
+    """
 
-    letras, _ = _escribir_cuadros(
+    if df_impacto is None:
+        return None
+    _escribir_tabla_con_titulo(
+        writer, hoja, df_impacto, titulo_de_cuadro(numero, TITULO_IMPACTO_FD),
+        fila_inicio=1, columna_inicio=columna,
+    )
+    ws = writer.sheets[hoja]
+    for posicion, nombre in enumerate(df_impacto.columns):
+        nota = NOTAS_IMPACTO_FD.get(nombre)
+        if nota:
+            ws.cell(3, columna + posicion + 1).comment = _comentario(nota)
+    return columna, len(df_impacto)
+
+
+def _totales_impacto_fd(ws, ubicacion):
+    """
+    Total del mes en la fila 1 sobre las tres columnas de plata del
+    cuadro de Impacto FD (mismo formato que los totales de la hoja; el
+    Impacto FD en verde, como el monto).
+    """
+
+    from openpyxl.styles import Font
+
+    if not ubicacion or not ubicacion[1]:
+        return
+    columna, filas = ubicacion
+    ultima = 3 + filas
+    # Las dos primeras columnas son la central y la ventana.
+    for posicion, nombre in enumerate(COLUMNAS_PLATA_IMPACTO_FD):
+        letra = get_column_letter(columna + 3 + posicion)
+        _ancho_para_total(ws, letra, _suma_de_columna(ws, letra, 4, ultima))
+        celda = ws[f"{letra}1"]
+        celda.value = f"=SUM({letra}4:{letra}{ultima})"
+        celda.number_format = '"Total: "#,##0'
+        color = COLOR_MONTO if nombre == COL_IMPACTO_FD else "244062"
+        celda.font = Font(bold=True, color=color)
+
+
+def _escribir_cuadros_e_costos(writer, df_ecostos, df_impacto=None):
+    """
+    Calculo E Costos en sus cuadros (CUADROS_CALCULO_E_COSTOS) y, al
+    final, el de Impacto FD (otro largo). Devuelve (letras, ubicacion
+    del cuadro de Impacto FD o None).
+    """
+
+    letras, columna = _escribir_cuadros(
         writer, HOJA_CALCULO_ECOSTOS, df_ecostos, CUADROS_CALCULO_E_COSTOS,
         ORIGEN_COLUMNAS_E_COSTOS,
     )
-    return letras
+    impacto = _escribir_impacto_fd(
+        writer, HOJA_CALCULO_ECOSTOS, df_impacto,
+        len(CUADROS_CALCULO_E_COSTOS) + 1, columna,
+    )
+    return letras, impacto
 
 
-def _escribir_cuadros_re545(writer, df_re545, df_resumen):
+def _escribir_cuadros_re545(writer, df_re545, df_resumen, df_impacto=None):
     """
     Calculo RE545 en sus cuadros (CUADROS_CALCULO_RE545) y, despues, la
-    tabla por central + ventana (otro largo) como ultimo cuadro.
+    tabla por central + ventana (otro largo) y el cuadro de Impacto FD
+    como ultimos cuadros. Devuelve (letras, resumen, ubicacion del
+    cuadro de Impacto FD o None).
     """
 
     letras, columna = _escribir_cuadros(
@@ -879,9 +947,10 @@ def _escribir_cuadros_re545(writer, df_re545, df_resumen):
         ORIGEN_COLUMNAS_RE545,
     )
     resumen = {}   # nombre de columna -> letra
+    numero = len(CUADROS_CALCULO_RE545)
     if df_resumen is not None:
-        numero = len(CUADROS_CALCULO_RE545) + 1
-        _escribir_tabla_con_titulo(
+        numero += 1
+        _, columna_impacto = _escribir_tabla_con_titulo(
             writer, HOJA_CALCULO_RE545, df_resumen,
             titulo_de_cuadro(numero, TITULO_RESUMEN_RE545),
             fila_inicio=1, columna_inicio=columna,
@@ -895,7 +964,11 @@ def _escribir_cuadros_re545(writer, df_re545, df_resumen):
         for nombre, clave in CLAVES_RESUMEN_RE545.items():
             if nombre in resumen:
                 letras[clave] = resumen[nombre]
-    return letras, resumen
+        columna = columna_impacto
+    impacto = _escribir_impacto_fd(
+        writer, HOJA_CALCULO_RE545, df_impacto, numero + 1, columna,
+    )
+    return letras, resumen, impacto
 
 
 # El cuadro del Monto a compensar va en verde (es el pago), distinto del
