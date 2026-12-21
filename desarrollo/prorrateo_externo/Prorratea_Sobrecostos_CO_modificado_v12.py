@@ -38,8 +38,9 @@ Notas:
   anterior, medidores que no están, cuánto es y cómo se reparte).
   Salen DOS 9 (2026-12-21):
     - 9_Pagos_Retiros_PLABACOM_AAMM.csv: la de arriba (todo con Clave_Anio_Mes
-      = AAMM y el reparto de los medidores que no están). Va a PAGO_RETIRO.
-    - 9_Pagos_Retiros_AAMM.csv (la que va al zip): lo real, sin reparto. La
+      = AAMM y el reparto de los medidores que no están).
+    - 9_Pagos_Retiros_AAMM.csv (la que va al zip y a la hoja PAGO_RETIRO de
+      la 4 / pago_retiro.parquet): lo real, sin reparto. La
       plata de la ventana del mes anterior queda en sus medidores con
       Clave_Anio_Mes del mes anterior (ej. 2610) y la del mes con AAMM (2611).
 - Los bloques de código originales quedan embebidos dentro de este archivo.
@@ -1788,11 +1789,12 @@ check_pago_preserved(df_agrupado_real, df_pagos_medidor_real, name="MERGE_COORD_
 # =============================================================================
 # 10) EXPORT PRINCIPAL
 # =============================================================================
+# pago_retiro.parquet (hoja PAGO_RETIRO de la 4) sale de la 9 real (2026-12-21).
 log(
-    f"Exportando -> {OUT_FILE} | filas={len(df_pagos_medidor_plaba):,} "
-    f"| cols={df_pagos_medidor_plaba.shape[1]:,} | pago_total={pago_sum(df_pagos_medidor_plaba):,.6f}"
+    f"Exportando -> {OUT_FILE} (9 real) | filas={len(df_pagos_medidor_real):,} "
+    f"| cols={df_pagos_medidor_real.shape[1]:,} | pago_total={pago_sum(df_pagos_medidor_real):,.6f}"
 )
-df_pagos_medidor_plaba.to_parquet(OUT_FILE, index=False, engine="pyarrow", compression="zstd")
+df_pagos_medidor_real.to_parquet(OUT_FILE, index=False, engine="pyarrow", compression="zstd")
 log(f"✅ Export listo -> {OUT_FILE}")
 
 # Salida solicitada: dos 9 (2026-12-21).
