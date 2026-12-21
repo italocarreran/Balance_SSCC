@@ -365,6 +365,7 @@ from Script.balance_caso import (  # noqa: E402,F401
     limpiar_proceso,
     proceso_en_el_nombre,
     nombre_de_clave,
+    texto_de_quien_bloquea,
 )
 
 
@@ -1554,12 +1555,22 @@ def main():
     # REVISION DE LA CARPETA
     # --------------------------------------------------------
 
+    def balance_abierto():
+        """La clave del balance abierto ('2603_Preliminar'), o None."""
+
+        aamm = var_aamm.get().strip()
+        return clave_balance(aamm, var_proceso.get()) if aamm else None
+
     def actualizar_bloqueo():
-        """Lee el archivo de bloqueo del caso abierto y pinta el boton."""
+        """Lee el bloqueo del balance abierto y pinta el boton."""
 
         base = var_base.get()
         hay_caso = bool(base) and Path(base).is_dir()
-        bloqueo["info"] = nucleo.info_bloqueo(base) if hay_caso else None
+        # Por balance: bloquear el Preliminar no bloquea el Definitivo
+        # (ver nucleo/bloqueo.py).
+        bloqueo["info"] = (
+            nucleo.info_bloqueo(base, balance=balance_abierto()) if hay_caso else None
+        )
         info = bloqueo["info"]
         if info is not None:
             # Solo el boton, sin texto al lado (pedido del usuario).
@@ -2918,29 +2929,34 @@ def main():
             return
         ano, mes = ano_mes_de(var_aamm.get())
         nombre = nombre_balance(ano, mes, var_proceso.get()) or Path(base).name
+        balance = balance_abierto()
         actualizar_bloqueo()
         try:
             if bloqueo["info"] is None:
                 if not messagebox.askyesno(
                     "Bloquear caso",
                     f"¿Bloquear {nombre}?\n\n{base}\n\nMientras este "
-                    f"bloqueado no se corre ningun proceso (botones del "
-                    f"diagrama, Ejecutar todo, antecedentes SAE). Queda un "
-                    f"archivo {nucleo.ARCHIVO_BLOQUEO} en la carpeta: lo ve "
-                    f"cualquiera que la abra.",
+                    f"bloqueado no se corre ningun proceso de este balance "
+                    f"(botones del diagrama, Ejecutar todo, antecedentes "
+                    f"SAE). Los otros balances del mismo mes (Preliminar, "
+                    f"Definitivo...) en su propia carpeta siguen libres. Queda "
+                    f"el archivo {nucleo.nombre_archivo_bloqueo(balance)} en "
+                    f"la carpeta: lo ve cualquiera que la abra.",
                 ):
                     return
-                nucleo.bloquear(base, quien=get_usuario())
+                nucleo.bloquear(base, quien=get_usuario(), balance=balance)
                 log(f"Caso bloqueado: {nombre}")
             else:
                 if not messagebox.askyesno(
                     "Desbloquear caso",
-                    f"¿Desbloquear {nombre}?\n\n{base}\n\nSe van a poder "
-                    f"volver a correr sus procesos y cambiar sus resultados.",
+                    f"¿Desbloquear {nombre}?\n\n{base}\n\n"
+                    f"{texto_de_quien_bloquea(bloqueo['info'], balance)}"
+                    f"Se van a poder volver a correr sus procesos y cambiar "
+                    f"sus resultados.",
                     icon="warning",
                 ):
                     return
-                nucleo.desbloquear(base)
+                nucleo.desbloquear(base, balance=balance)
                 log(f"Caso desbloqueado: {nombre}")
         except OSError as error:
             mostrar_error("No se pudo cambiar el bloqueo", str(error))

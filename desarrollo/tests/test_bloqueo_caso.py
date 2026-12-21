@@ -34,6 +34,62 @@ class TestArchivoDeBloqueo(unittest.TestCase):
             self.assertFalse(nucleo.esta_bloqueado(base))
             self.assertFalse(nucleo.desbloquear(base))
 
+    def test_bloquear_el_pre_no_bloquea_el_def(self):
+        # Pedido 2026-12-21: "yo ahora bloqueo el pre, pero quiero trabajar
+        # en el def". La carpeta del Definitivo se armo copiando la del
+        # Preliminar ya bloqueado: el archivo viaja, pero no le aplica.
+        import shutil
+        with tempfile.TemporaryDirectory() as carpeta:
+            pre = Path(carpeta) / "2603 Preliminar"
+            (pre / nucleo.CARPETA_BESS).mkdir(parents=True)
+            ruta = nucleo.bloquear(pre, quien="yo", balance="2603_Preliminar")
+            self.assertEqual(ruta.name, "CASO_BLOQUEADO_2603_Preliminar.txt")
+            self.assertTrue(nucleo.esta_bloqueado(pre, balance="2603_Preliminar"))
+            self.assertEqual(
+                nucleo.info_bloqueo(pre, balance="2603_Preliminar")["balance"],
+                "2603_Preliminar",
+            )
+
+            dfn = Path(carpeta) / "2603 Definitivo"
+            shutil.copytree(pre, dfn)
+            self.assertFalse(nucleo.esta_bloqueado(dfn, balance="2603_Definitivo"))
+            # El Definitivo se bloquea aparte, y desbloquearlo no toca
+            # el archivo del Preliminar que vino en la copia.
+            nucleo.bloquear(dfn, quien="yo", balance="2603_Definitivo")
+            self.assertTrue(nucleo.esta_bloqueado(dfn, balance="2603_Definitivo"))
+            self.assertTrue(nucleo.desbloquear(dfn, balance="2603_Definitivo"))
+            self.assertFalse(nucleo.esta_bloqueado(dfn, balance="2603_Definitivo"))
+            self.assertTrue(
+                (dfn / nucleo.CARPETA_BESS / "CASO_BLOQUEADO_2603_Preliminar.txt").is_file()
+            )
+            # El Preliminar sigue bloqueado.
+            self.assertTrue(nucleo.esta_bloqueado(pre, balance="2603_Preliminar"))
+
+    def test_otro_balance_en_la_misma_carpeta_tambien_queda_bloqueado(self):
+        # Correr el Definitivo en la MISMA carpeta del Preliminar
+        # bloqueado pisaria lo del Preliminar.
+        with tempfile.TemporaryDirectory() as carpeta:
+            base = Path(carpeta)
+            (base / nucleo.CARPETA_BESS).mkdir()
+            nucleo.bloquear(base, quien="yo", balance="2603_Preliminar")
+            info = nucleo.info_bloqueo(base, balance="2603_Definitivo")
+            self.assertIsNotNone(info)
+            self.assertEqual(info["balance"], "2603_Preliminar")
+
+    def test_el_bloqueo_de_antes_bloquea_cualquier_balance(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            base = Path(carpeta)
+            (base / nucleo.CARPETA_BESS).mkdir()
+            nucleo.bloquear(base, quien="otro PC")      # sin balance
+            self.assertEqual(
+                nucleo.nombre_archivo_bloqueo(), nucleo.ARCHIVO_BLOQUEO
+            )
+            for balance in ("2603_Preliminar", "2603_Definitivo"):
+                info = nucleo.info_bloqueo(base, balance=balance)
+                self.assertEqual(info["balance"], "")
+            self.assertTrue(nucleo.desbloquear(base, balance="2603_Definitivo"))
+            self.assertFalse(nucleo.esta_bloqueado(base))
+
     def test_sin_carpeta_no_esta_bloqueado(self):
         self.assertIsNone(nucleo.info_bloqueo(""))
         self.assertIsNone(nucleo.info_bloqueo("/no/existe/esta/carpeta"))
@@ -105,6 +161,12 @@ class TestVentanaBloqueo(unittest.TestCase):
         self.root.update()
 
         self.assertTrue(nucleo.esta_bloqueado(self.caso))
+        # El archivo es del balance abierto (2610_Preliminar, del nombre
+        # de la carpeta), no del mes entero.
+        self.assertEqual(
+            nucleo.info_bloqueo(self.caso)["archivo"].name,
+            "CASO_BLOQUEADO_2610_Preliminar.txt",
+        )
         self.assertTrue(all(self._estado(b) == "disabled" for b in self._botones_del_arbol()))
         self.assertEqual(self._estado(self._boton("Ejecutar todo")), "disabled")
         self.assertEqual(self._estado(self._boton("Generar antecedentes SAE")), "disabled")

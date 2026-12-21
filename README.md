@@ -241,9 +241,17 @@ python Herramientas/Reorganizar_Carpetas.py
      no correrlo por error. Con el caso bloqueado se apagan todos los
      botones que corren procesos (los del diagrama, Ejecutar todo y
      Generar antecedentes SAE) y el botón pasa a **Desbloquear caso**, en
-     rojo (pregunta antes). El bloqueo es el archivo `CASO_BLOQUEADO.txt`
-     en `<mes>/BESS/` (dice quién y cuándo): viaja con la carpeta, así que
-     lo ve cualquiera que la abra, en cualquier PC.
+     rojo (pregunta antes). El bloqueo es **del balance abierto** (mes +
+     proceso), no del mes: es el archivo
+     `CASO_BLOQUEADO_<AAMM>_<proceso>.txt` (por ejemplo
+     `CASO_BLOQUEADO_2603_Preliminar.txt`) en `<mes>/BESS/` (dice quién y
+     cuándo): viaja con la carpeta, así que lo ve cualquiera que la abra,
+     en cualquier PC. Bloquear el Preliminar no bloquea el Definitivo,
+     aunque su carpeta se haya armado copiando la del Preliminar. Si otro
+     balance se abre en la **misma** carpeta del bloqueado (no una copia),
+     también queda bloqueado, para no pisarlo. Un `CASO_BLOQUEADO.txt` de
+     antes (sin proceso) bloquea cualquier balance de esa carpeta hasta
+     desbloquearlo. El CRA tiene el mismo bloqueo, aparte, en `<mes>/CRA/`.
    - Debajo del diagrama, justo arriba del registro, están **Ejecutar todo**
      y **Generar antecedentes SAE**; abajo de todo, **Actualizar estado**
      (vuelve a mirar las carpetas) y **Salir**.
