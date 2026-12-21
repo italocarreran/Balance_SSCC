@@ -36,6 +36,12 @@ Notas:
   02 Salida/9_..._reparto_mes_anterior.csv e informe
   logs_pipeline/reparto_mes_anterior_AAMM_fecha.xlsx (plata del mes, del mes
   anterior, medidores que no están, cuánto es y cómo se reparte).
+  Salen DOS 9 (2026-12-21):
+    - 9_Pagos_Retiros_PLABACOM_AAMM.csv: la de arriba (todo con Clave_Anio_Mes
+      = AAMM y el reparto de los medidores que no están). Va a PAGO_RETIRO.
+    - 9_Pagos_Retiros_AAMM.csv (la que va al zip): lo real, sin reparto. La
+      plata de la ventana del mes anterior queda en sus medidores con
+      Clave_Anio_Mes del mes anterior (ej. 2610) y la del mes con AAMM (2611).
 - Los bloques de código originales quedan embebidos dentro de este archivo.
 - Los parámetros se pasan a cada bloque mediante variables de entorno temporales,
   igual que hacía el orquestador 05.
@@ -112,7 +118,8 @@ CENTRALES_SHEET_IN = "Configuracion Empresa"
 PAGOS_PARQUET = "pagos.parquet"
 
 OUT_PAGO_RETIRO = "pago_retiro.parquet"
-OUT_PAGO_RETIROS_CSV = f"02 Salida/9_Pagos_Retiros_{AAMM}.csv"
+OUT_PAGO_RETIROS_CSV = f"02 Salida/9_Pagos_Retiros_{AAMM}.csv"   # lo real (va al zip)
+OUT_PAGO_RETIROS_PLABACOM_CSV = f"02 Salida/9_Pagos_Retiros_PLABACOM_{AAMM}.csv"
 OUT_PRORRATA    = "pagos_prorrateados.parquet"
 
 OUT_PRORRATA_JOIN = "pagos_prorrateados_completo.parquet"
@@ -258,6 +265,7 @@ def post_00(work_dir: Path):
 def post_01(work_dir: Path):
     _ensure_exists(work_dir, OUT_PAGO_RETIRO)
     _ensure_exists(work_dir, OUT_PAGO_RETIROS_CSV)
+    _ensure_exists(work_dir, OUT_PAGO_RETIROS_PLABACOM_CSV)
     _ensure_exists(work_dir, OUT_PRORRATA)
 
 
@@ -777,6 +785,7 @@ COORD_USECOLS  = env("COORD_USECOLS", "A:D")
 OUT_FILE       = env("OUT_FILE", "pago_retiro.parquet")
 CSV_PRORRATA_MES_ANTERIOR = env("CSV_PRORRATA_MES_ANTERIOR", "")
 OUT_PAGO_RETIROS_CSV = env("OUT_PAGO_RETIROS_CSV", "02 Salida/9_Pagos_Retiros_0000.csv")
+OUT_PAGO_RETIROS_PLABACOM_CSV = env("OUT_PAGO_RETIROS_PLABACOM_CSV", "02 Salida/9_Pagos_Retiros_PLABACOM_0000.csv")
 
 # =============================================================================
 # 1) HELPERS (logs, validaciones, checks)
@@ -1356,7 +1365,8 @@ JOIN pago_agg n
   ON CAST(r."Cuarto de Hora" AS INTEGER) = n.qh
 """
 
-group_query = f"""
+def _group_query(clave_mes_expr="r.Clave_Anio_Mes"):
+    return f"""
 WITH pago_agg AS (
   SELECT
     Bloque_15min_retiros AS qh,
@@ -1366,7 +1376,7 @@ WITH pago_agg AS (
   GROUP BY 1,2
 )
 SELECT
-  r.Clave_Anio_Mes,
+  {clave_mes_expr} AS Clave_Anio_Mes,
   r.nombre_barra,
   r.tension,
   r.nombre_barra_cmg,
@@ -1380,7 +1390,7 @@ FROM ret_all r
 JOIN pago_agg n
   ON CAST(r."Cuarto de Hora" AS INTEGER) = n.qh
 GROUP BY
-  r.Clave_Anio_Mes,
+  {clave_mes_expr},
   r.nombre_barra,
   r.tension,
   r.nombre_barra_cmg,
@@ -1396,8 +1406,22 @@ n_join = con.execute(count_query).fetchone()[0]
 log(f"Registros resultantes (join): {n_join:,}")
 
 log("Ejecutando group_query (df_agrupado)...")
-df_agrupado = con.execute(group_query).fetchdf()
+df_agrupado = con.execute(_group_query()).fetchdf()
 log(f"✅ df_agrupado | shape={df_agrupado.shape} | pago_total={pago_sum(df_agrupado):,.6f}")
+
+# 9 REAL (la que va al zip, 2026-12-21): sin reparto; los cuartos del mes
+# anterior (Cuarto de Hora < 0) quedan con el Clave_Anio_Mes del mes anterior.
+if HAY_PRORRATA_ANTERIOR:
+    tipo_cam = dict(zip(ret_desc["column_name"], ret_desc["column_type"]))["Clave_Anio_Mes"]
+    clave_mes_real = (
+        f'CASE WHEN CAST(r."Cuarto de Hora" AS INTEGER) < 0 '
+        f"THEN CAST('{_aamm_anterior(AAMM)}' AS {tipo_cam}) ELSE r.Clave_Anio_Mes END"
+    )
+    log("Ejecutando group_query real (Clave_Anio_Mes del mes anterior en la ventana 0)...")
+    df_agrupado_real = con.execute(_group_query(clave_mes_real)).fetchdf()
+else:
+    df_agrupado_real = df_agrupado.copy()
+log(f"✅ df_agrupado_real | shape={df_agrupado_real.shape} | pago_total={pago_sum(df_agrupado_real):,.6f}")
 
 # =============================================================================
 # 7.1) v12: MEDIDORES DEL MES ANTERIOR QUE NO ESTÁN EN EL MES (solo la 9)
@@ -1549,7 +1573,7 @@ def _repartir_medidores_mes_anterior(df):
     quitar_out = quitar.copy()
     quitar_out["repartido_entre"] = q["regla"].to_numpy()
     if len(quitar_out):
-        ruta_detalle = Path(OUT_PAGO_RETIROS_CSV)
+        ruta_detalle = Path(OUT_PAGO_RETIROS_PLABACOM_CSV)
         ruta_detalle = ruta_detalle.with_name(ruta_detalle.stem + "_reparto_mes_anterior.csv")
         ruta_detalle.parent.mkdir(parents=True, exist_ok=True)
         quitar_out.to_csv(ruta_detalle, index=False, encoding="utf-8-sig")
@@ -1687,8 +1711,21 @@ if HAY_PRORRATA_ANTERIOR:
 
 check_unique_triplet_if_clave_repeats(df_agrupado, "DF_AGRUPADO", "clave", "Suministrador", "Tipo_pago")
 
-df_agrupado["Tipo_pago"] = df_agrupado["Tipo_pago"].astype("category")
-df_agrupado["Tipo_ret"]  = df_agrupado["Tipo_ret"].astype("category")
+# En la real, un medidor que está en los dos meses sale en dos filas (mes
+# anterior y mes): la llave única incluye Clave_Anio_Mes.
+_llave_real = ["Clave_Anio_Mes", "clave", "Suministrador", "Tipo_pago"]
+_dup_real = df_agrupado_real[df_agrupado_real.duplicated(subset=_llave_real, keep=False)]
+if not _dup_real.empty:
+    raise ValueError(
+        "[CHECK DF_AGRUPADO_REAL] ❌ (Clave_Anio_Mes, clave, Suministrador, Tipo_pago) NO es único. Top:\n"
+        + str(_dup_real.groupby(_llave_real).size().sort_values(ascending=False).head(20))
+    )
+log("[CHECK DF_AGRUPADO_REAL] ✅ (Clave_Anio_Mes, clave, Suministrador, Tipo_pago) es único.")
+check_pago_preserved(df_agrupado, df_agrupado_real, name="9_REAL_VS_PLABACOM", col="pago")
+
+for _df in (df_agrupado, df_agrupado_real):
+    _df["Tipo_pago"] = _df["Tipo_pago"].astype("category")
+    _df["Tipo_ret"]  = _df["Tipo_ret"].astype("category")
 
 # =============================================================================
 # 8) COORDINADOS (Excel): leer, limpiar, validar key única (Suministrador)
@@ -1722,6 +1759,7 @@ check_unique(df_coord, "Suministrador", name="DF_COORD")
 
 # Normalizar Suministrador en df_agrupado antes del merge
 df_agrupado["Suministrador"] = df_agrupado["Suministrador"].astype("string").str.strip()
+df_agrupado_real["Suministrador"] = df_agrupado_real["Suministrador"].astype("string").str.strip()
 
 # =============================================================================
 # 9) MERGE FINAL + CHECK CONSERVACIÓN DE PAGO
@@ -1738,6 +1776,15 @@ df_pagos_medidor_plaba = pd.merge(
 log(f"✅ df_pagos_medidor_plaba | shape={df_pagos_medidor_plaba.shape} | pago_total={pago_sum(df_pagos_medidor_plaba):,.6f}")
 check_pago_preserved(df_agrupado, df_pagos_medidor_plaba, name="MERGE_COORD", col="pago")
 
+df_pagos_medidor_real = pd.merge(
+    df_agrupado_real,
+    df_coord,
+    on="Suministrador",
+    how="inner",
+    validate="many_to_one"
+)
+check_pago_preserved(df_agrupado_real, df_pagos_medidor_real, name="MERGE_COORD_REAL", col="pago")
+
 # =============================================================================
 # 10) EXPORT PRINCIPAL
 # =============================================================================
@@ -1748,11 +1795,17 @@ log(
 df_pagos_medidor_plaba.to_parquet(OUT_FILE, index=False, engine="pyarrow", compression="zstd")
 log(f"✅ Export listo -> {OUT_FILE}")
 
-# Salida solicitada: CSV con todos los pagos procesados por retiro/medidor
-out_csv_path = Path(OUT_PAGO_RETIROS_CSV)
-out_csv_path.parent.mkdir(parents=True, exist_ok=True)
-df_pagos_medidor_plaba.to_csv(out_csv_path, index=False, encoding="utf-8-sig")
-log(f"✅ Export listo -> {out_csv_path} | filas={len(df_pagos_medidor_plaba):,} | pago_total={pago_sum(df_pagos_medidor_plaba):,.6f}")
+# Salida solicitada: dos 9 (2026-12-21).
+#   - PLABACOM: con el reparto del mes anterior, todo con Clave_Anio_Mes = AAMM.
+#   - Real (va al zip): sin reparto, ventana 0 con el Clave_Anio_Mes del mes anterior.
+for ruta_9, df_9 in ((OUT_PAGO_RETIROS_PLABACOM_CSV, df_pagos_medidor_plaba),
+                     (OUT_PAGO_RETIROS_CSV, df_pagos_medidor_real)):
+    out_csv_path = Path(ruta_9)
+    out_csv_path.parent.mkdir(parents=True, exist_ok=True)
+    df_9.to_csv(out_csv_path, index=False, encoding="utf-8-sig")
+    meses = ", ".join(sorted(df_9["Clave_Anio_Mes"].astype(str).unique()))
+    log(f"✅ Export listo -> {out_csv_path} | filas={len(df_9):,} | Clave_Anio_Mes={meses} "
+        f"| pago_total={pago_sum(df_9):,.6f}")
 
 # =============================================================================
 # 11) PAGOS PRORRATEADOS POR FILA (df_pagos_prorrata)
@@ -2702,6 +2755,7 @@ def build_steps():
         "COORD_USECOLS": COORD_USECOLS,
         "OUT_FILE": OUT_PAGO_RETIRO,
         "OUT_PAGO_RETIROS_CSV": OUT_PAGO_RETIROS_CSV,
+        "OUT_PAGO_RETIROS_PLABACOM_CSV": OUT_PAGO_RETIROS_PLABACOM_CSV,
         "OUT_PRORR": OUT_PRORRATA,
         "CSV_PRORRATA_MES_ANTERIOR": CSV_PRORRATA_MES_ANTERIOR,
     }

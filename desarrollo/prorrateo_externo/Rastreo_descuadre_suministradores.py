@@ -66,7 +66,9 @@ AAMM = "2611"
 RET_PARQUET = "retiros_y_prorrata_por_medidor.parquet"
 PAGOS_PARQUET = "pagos.parquet"
 CSV_PRORRATA_MES_ANTERIOR = f"SAE_{AAMM}_prorrata_mes_anterior.csv"
-OUT_PAGO_RETIROS_CSV = f"02 Salida/9_Pagos_Retiros_{AAMM}.csv"
+# La 9 PLABACOM (con el reparto del mes anterior). La 9 real (9_Pagos_Retiros_AAMM.csv)
+# no tiene reparto: por Suministrador es igual a la "9 recalculada".
+OUT_PAGO_RETIROS_CSV = f"02 Salida/9_Pagos_Retiros_PLABACOM_{AAMM}.csv"
 PAGO_EMPRESAS_PARQUET = "pago_empresas.parquet"
 CENTRALES_XLSX = "Central Empresa.xlsx"
 COORD_XLSX = "coordinados_export_1794528839754.xlsx"
