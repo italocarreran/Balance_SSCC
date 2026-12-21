@@ -936,9 +936,10 @@ def _escribir_cuadros_e_costos(writer, df_ecostos, df_impacto=None):
 
 def _escribir_cuadros_re545(writer, df_re545, df_resumen, df_impacto=None):
     """
-    Calculo RE545 en sus cuadros (CUADROS_CALCULO_RE545) y, despues, la
-    tabla por central + ventana (otro largo) y el cuadro de Impacto FD
-    como ultimos cuadros. Devuelve (letras, resumen, ubicacion del
+    Calculo RE545 en sus cuadros (CUADROS_CALCULO_RE545) y, despues, el
+    cuadro de Impacto FD y la tabla por central + ventana (cada uno con
+    su largo), en ese orden (pedido del usuario 2026-12-21: el Impacto
+    FD antes del resumen). Devuelve (letras, resumen, ubicacion del
     cuadro de Impacto FD o None).
     """
 
@@ -946,11 +947,17 @@ def _escribir_cuadros_re545(writer, df_re545, df_resumen, df_impacto=None):
         writer, HOJA_CALCULO_RE545, df_re545, CUADROS_CALCULO_RE545,
         ORIGEN_COLUMNAS_RE545,
     )
-    resumen = {}   # nombre de columna -> letra
     numero = len(CUADROS_CALCULO_RE545)
+    impacto = _escribir_impacto_fd(
+        writer, HOJA_CALCULO_RE545, df_impacto, numero + 1, columna,
+    )
+    if impacto is not None:
+        numero += 1
+        columna = impacto[0] + len(df_impacto.columns) + 1
+    resumen = {}   # nombre de columna -> letra
     if df_resumen is not None:
         numero += 1
-        _, columna_impacto = _escribir_tabla_con_titulo(
+        _escribir_tabla_con_titulo(
             writer, HOJA_CALCULO_RE545, df_resumen,
             titulo_de_cuadro(numero, TITULO_RESUMEN_RE545),
             fila_inicio=1, columna_inicio=columna,
@@ -964,10 +971,6 @@ def _escribir_cuadros_re545(writer, df_re545, df_resumen, df_impacto=None):
         for nombre, clave in CLAVES_RESUMEN_RE545.items():
             if nombre in resumen:
                 letras[clave] = resumen[nombre]
-        columna = columna_impacto
-    impacto = _escribir_impacto_fd(
-        writer, HOJA_CALCULO_RE545, df_impacto, numero + 1, columna,
-    )
     return letras, resumen, impacto
 
 

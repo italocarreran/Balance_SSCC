@@ -7794,8 +7794,9 @@ mismos archivos de salida.
   por central + ventana y BI:CE; el FMA no cambia) y compara por central +
   ventana: Monto con FD = 1, Monto con FD real, Impacto FD (la resta). El
   escenario corre en silencio (sin repetir avisos ni alertas).
-- En la hoja: E Costos queda con Cuadro N° 5; en RE545 es el N° 6 porque el
-  5 ya es el resumen por central y ventana. Total en la fila 1 de las tres
+- En la hoja: Cuadro N° 5 en las dos. En RE545 va antes del resumen por
+  central y ventana, que pasa a ser el N° 6 (pedido del usuario: "antes del
+  resumen mejor"). Total en la fila 1 de las tres
   columnas (Impacto FD en verde). `calcular_hoja_re545` devuelve ahora 4
   cosas (la cuarta, el cuadro).
 - La última ventana del mes sigue en 0 en los dos escenarios (pendiente).
