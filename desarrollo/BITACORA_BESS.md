@@ -7945,7 +7945,7 @@ punta: fórmulas de BX y BZ en la hoja. Suite completa OK.
   importo cosas".
 - **Resumen:** usa la prorrata del Cuadro N° 2 de `PRORRATA_RETIROS`
   (`leer_prorrata_hoja`); el Excel solo lo abre "Traer". Si la hoja quedó
-  atrás (otro monto en el Cuadro N° 1, o nombres del N° 3 distintos a los del
+  atrás (otro monto en el Cuadro N° 1, o totales del N° 3 distintos a los del
   N° 2), la rehace con su misma prorrata: manda el Cuadro N° 2. "Traer" sin el
   Excel reparte con la prorrata de la hoja; con el Excel, la reemplaza.
 - **Hoja nueva 'Mes anterior'** (`hoja_mes_anterior.py`, sección y tarea
@@ -7963,7 +7963,7 @@ punta: fórmulas de BX y BZ en la hoja. Suite completa OK.
   arma `SAE_AAMM_prorrata_mes_anterior.csv` para el prorrateo. Y Ofertas SSCC
   sigue leyendo el 11_ anterior al importarse.
 
-**Verificación:** `test_autocontenido.py` (7: borra las carpetas de origen y
+**Verificación:** `test_autocontenido.py` (9: borra las carpetas de origen y
 las cinco hojas dan idénticas; nombre corregido; recalculador). Caso
 sintético de noviembre con ventana 0, código anterior contra este: las cinco
-hojas idénticas. Suite completa OK (638). Falta en Windows con 2611 real.
+hojas idénticas. Suite completa OK (640). Falta en Windows con 2611 real.

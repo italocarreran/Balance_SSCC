@@ -161,6 +161,26 @@ class Autocontenido(Caso):
         # Al dia: la segunda vez no la vuelve a escribir.
         self.assertNotIn("se actualiza tambien", self._pagos({"resumen"}))
 
+    def test_un_peso_corregido_tambien_pone_al_dia_la_prorrata(self):
+        self._pagos(TODAS)
+        self._editar_prorrata(("<v>0.4</v>", "<v>0.9</v>"))
+        self.assertIn("se actualiza tambien", self._pagos({"resumen"}))
+        hoja = self._hojas()[nucleo.HOJA_PRORRATA_RETIROS]
+        totales = dict(zip(hoja.iloc[3:, 9], hoja.iloc[3:, 10]))
+        for nombre, paga in self._resumen()["PAGA"].items():
+            if paga:
+                self.assertAlmostEqual(totales[nombre], paga)
+
+    def test_un_11_anterior_sin_fma_sirve_para_e_costos(self):
+        for ruta in (self.dir_antes / self.oct.name, self.libro):
+            libro = openpyxl.load_workbook(ruta)
+            del libro[nucleo.HOJA_FMA if ruta != self.libro else HOJA_MES_ANTERIOR]
+            libro.save(ruta)
+        self.assertIn("no trae el FMA", self._pagos({"ecostos"}))
+        with self.assertRaises(nucleo.ErrorEntrada) as error:
+            self._pagos({"re545"})
+        self.assertIn("no trae el FMA", str(error.exception))
+
     def test_el_recalculo_de_los_coordinados_trae_la_ventana_0(self):
         self._pagos(TODAS)
         self._borrar_origenes()

@@ -173,7 +173,7 @@ def prorrata_desde_hoja(ruta_11):
 
 
 def _cuadros_de_la_hoja(ruta_11):
-    """(Cuadro N° 2 sin el pago, {cuarto: monto} del N° 1, nombres del N° 3)."""
+    """(Cuadro N° 2 sin el pago, {cuarto: monto} del N° 1, {nombre: total} del N° 3)."""
 
     try:
         crudo = leer_excel(ruta_11, sheet_name=HOJA_PRORRATA_RETIROS, header=None)
@@ -203,7 +203,7 @@ def _cuadros_de_la_hoja(ruta_11):
             if tabla.empty:
                 break
 
-            montos, nombres = {}, set()
+            montos, totales = {}, {}
             for c in range(len(valores) - 1):
                 if valores[c] == COL_CUARTO and valores[c + 1] == COL_MONTO_CUARTO:
                     q = pd.to_numeric(datos.iloc[:, c], errors="coerce")
@@ -213,10 +213,13 @@ def _cuadros_de_la_hoja(ruta_11):
                         if pd.notna(a) and pd.notna(b)
                     }
                 if valores[c] == COL_SUMINISTRADOR and valores[c + 1] == COL_TOTAL_PAGO:
-                    nombres = {
-                        str(v).strip() for v in datos.iloc[:, c].dropna()
-                    } - {"", "Total"}
-            return tabla.reset_index(drop=True), montos, nombres
+                    pago = pd.to_numeric(datos.iloc[:, c + 1], errors="coerce")
+                    totales = {
+                        str(n).strip(): float(p)
+                        for n, p in zip(datos.iloc[:, c], pago.fillna(0.0))
+                        if pd.notna(n) and str(n).strip() not in ("", "Total")
+                    }
+            return tabla.reset_index(drop=True), montos, totales
     raise ErrorEntrada(
         f"La hoja '{HOJA_PRORRATA_RETIROS}' de {Path(ruta_11).name} no trae "
         f"el cuadro de la prorrata (Cuarto de Hora, Suministrador, Prorrata)."
@@ -227,11 +230,11 @@ def leer_prorrata_hoja(ruta_salida, registrar=None):
     """
     La prorrata ya importada en la planilla, como la de
     leer_prorrata_retiros(), y con que comparar si la hoja esta al dia:
-    (prorrata, {cuarto: monto} del Cuadro N° 1, nombres del Cuadro N° 3).
+    (prorrata, {cuarto: monto} del Cuadro N° 1, {nombre: total} del N° 3).
     """
 
     registrar = registrar or (lambda _mensaje: None)
-    tabla, montos, nombres = _cuadros_de_la_hoja(ruta_salida)
+    tabla, montos, totales = _cuadros_de_la_hoja(ruta_salida)
     df = _limpiar(
         tabla, f"{Path(ruta_salida).name}/{HOJA_PRORRATA_RETIROS}", registrar
     )
@@ -240,17 +243,24 @@ def leer_prorrata_hoja(ruta_salida, registrar=None):
     if df[COL_CUARTO].eq(0).any():
         df[COL_CUARTO] = df[COL_CUARTO].where(df[COL_CUARTO] > 0, df[COL_CUARTO] - 1)
         montos = {(q if q > 0 else q - 1): m for q, m in montos.items()}
-    return df, montos, nombres
+    return df, montos, totales
 
 
-def hoja_prorrata_al_dia(montos, nombres, por_cuarto, pagos):
+def hoja_prorrata_al_dia(montos, totales, por_cuarto, pagos):
     """True si los cuadros 1 y 3 de la hoja son los que salen del calculo."""
 
-    if set(pagos[COL_SUMINISTRADOR]) != set(nombres):
-        return False
-    actual = dict(zip(por_cuarto[COL_CUARTO], por_cuarto[COL_MONTO_CUARTO]))
-    return set(actual) == set(montos) and all(
-        np.isclose(m, montos[q], atol=0.01, rtol=1e-9) for q, m in actual.items()
+    def iguales(claves, valores, guardado):
+        actual = dict(zip(claves, valores))
+        return set(actual) == set(guardado) and all(
+            np.isclose(v, guardado[c], atol=0.01, rtol=1e-9)
+            for c, v in actual.items()
+        )
+
+    # Los totales y no solo los nombres: tambien se puede haber corregido
+    # un peso del Cuadro N° 2.
+    return (
+        iguales(pagos[COL_SUMINISTRADOR], pagos[COL_TOTAL_PAGO], totales)
+        and iguales(por_cuarto[COL_CUARTO], por_cuarto[COL_MONTO_CUARTO], montos)
     )
 
 

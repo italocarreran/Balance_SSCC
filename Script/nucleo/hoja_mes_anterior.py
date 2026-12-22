@@ -49,9 +49,17 @@ def _aamm_anterior(anio, mes):
 def importar(ruta_11, anio, mes, registrar=print):
     """La VentanaAnterior del 11_ (con .prorrata), para escribir la hoja."""
 
-    ventana = ventana_anterior.leer_ventana_anterior(
-        ruta_11, anio, mes, registrar=registrar
-    )
+    try:
+        ventana = ventana_anterior.leer_ventana_anterior(
+            ruta_11, anio, mes, registrar=registrar
+        )
+    except ErrorEntrada:
+        # Un 11_ sin la hoja FMA alcanza para E Costos (RE545 lo exige al
+        # calcular). Si falta otra cosa, esto vuelve a dar su error.
+        ventana = ventana_anterior.leer_ventana_anterior(
+            ruta_11, anio, mes, registrar=registrar, quiere_fma=False
+        )
+        registrar(f"  [AVISO] {Path(ruta_11).name} no trae el FMA: RE545 lo va a pedir.")
     cuartos = set(
         pd.to_numeric(ventana.medidores["Cuarto de Hora"], errors="coerce")
         .dropna().astype(int)
@@ -71,9 +79,11 @@ def cuadros(ventana):
     """[(titulo, tabla)] de la hoja, en orden."""
 
     datos = pd.DataFrame({
-        "Dato": ["Periodo", "Archivo", "Ultima hora del mes", "Ultimo cuarto del mes"],
+        "Dato": ["Periodo", "Archivo", "Ultima hora del mes", "Ultimo cuarto del mes",
+                 "Trae FMA"],
         "Valor": [ventana.aamm, ventana.ruta.name, ventana.desfase_horas,
-                  ventana.desfase_cuartos],
+                  ventana.desfase_cuartos,
+                  "no" if ventana.tablas_fma is None else "si"],
     })
     tablas = [
         (_NOMBRES["datos"], datos),
@@ -142,7 +152,7 @@ def leer(ruta_salida, anio, mes, registrar=print):
         str(datos["Archivo"]), int(datos["Ultima hora del mes"]),
         int(datos["Ultimo cuarto del mes"]), tabla("medidores"), tabla("wxy"),
         tabla("cmg"), tabla("subastas"), tabla("fd_csf"), tabla("fd_cpf"),
-        fma or None,
+        None if str(datos["Trae FMA"]) == "no" else fma,
     )
     ventana.prorrata = tabla("prorrata")
     ventana.aamm = aamm

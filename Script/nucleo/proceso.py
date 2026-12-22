@@ -1014,6 +1014,12 @@ def _con_ventana_anterior(
         )
         return sin_cambio
 
+    if tablas_fma is not None and ventana.tablas_fma is None:
+        raise ErrorEntrada(
+            f"La hoja '{HOJA_MES_ANTERIOR}' no trae el FMA (el 11_ del que se "
+            f"importo no tenia la hoja {HOJA_FMA}) y Calculo RE545 lo necesita. "
+            f"Trae un 11_ completo del mes anterior y vuelve a importarla."
+        )
     antes, _ = completar_ofertas_en_medidores(
         ventana.medidores, ventana.wxy, df_resumen_ventana, diccionario,
         registrar=registrar,
@@ -1461,7 +1467,7 @@ def generar_pagos_bess(
         # (pedido del usuario 2026-12-22: "una vez importado se trabaja
         # con lo que esta dentro del mismo Excel").
         if quiere_prorrata or quiere_resumen:
-            cuadro_1 = nombres_total = None
+            cuadro_1 = totales_hoja = None
             if quiere_prorrata:
                 archivo_prorrata = buscar_archivo_prorrata(
                     rutas["prorrata_retiros_dir"], aamm
@@ -1476,7 +1482,7 @@ def generar_pagos_bess(
                     f"Leyendo la prorrata de la hoja '{HOJA_PRORRATA_RETIROS}'..."
                 )
                 try:
-                    fuente_prorrata, cuadro_1, nombres_total = (
+                    fuente_prorrata, cuadro_1, totales_hoja = (
                         leer_prorrata_hoja(rutas["salida"], registrar=registrar)
                     )
                 except ErrorEntrada as error:
@@ -1507,11 +1513,11 @@ def generar_pagos_bess(
                 f"{len(df_pagos_suministrador):,} suministradores."
             )
             # El Resumen solo: si la hoja quedo atras (se recalculo E
-            # Costos o RE545, o se corrigio un nombre en el Cuadro N° 2),
+            # Costos o RE545, o se corrigio algo en el Cuadro N° 2),
             # se rehace con su misma prorrata para que cuadre con el.
             if not quiere_prorrata:
                 if hoja_prorrata_al_dia(
-                    cuadro_1, nombres_total, df_compensacion_cuarto,
+                    cuadro_1, totales_hoja, df_compensacion_cuarto,
                     df_pagos_suministrador,
                 ):
                     df_prorrata_retiros = None
@@ -1520,7 +1526,7 @@ def generar_pagos_bess(
                     hojas_regenerar.add(HOJA_PRORRATA_RETIROS)
                     registrar(
                         f"  '{HOJA_PRORRATA_RETIROS}' no cuadraba con el calculo "
-                        f"o con los nombres de su Cuadro N° 2: se actualiza "
+                        f"o con su Cuadro N° 2: se actualiza "
                         f"tambien, con su misma prorrata."
                     )
 
