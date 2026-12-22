@@ -7909,3 +7909,26 @@ este v11.
 impacto = FD=1 − real, con FD = 1 el impacto es 0, la hoja real no se toca,
 la última ventana sigue en 0). Corrida de punta a punta del caso de
 `test_antecedentes_sae`: el cuadro sale en las dos hojas. Suite completa OK.
+
+## 2026-12-21 (2) — RE545: energía de la última hora en T+1 según la norma; reemplazos sin CTF
+
+- Obs. O2026-0053532 (AES), acogida por el usuario ("hay que corregirlo"):
+  "Energia Asignada Ultima hora" (BZ) eran 8 kWh fijos por cuarto con
+  inyección >= 0 y flag = 1 (la macro). La RE545 (Componente 2, numeral 3 b)
+  dice contar en T+1 las inyecciones reales en orden cronológico hasta
+  completar la energía de la última hora de T o hasta el primer retiro.
+  Ahora: BX "Energia Ultima hora" = Margen ultima hora de la ventana
+  ANTERIOR (antes, el de la misma ventana, y no se usaba); BY = lo ya
+  asignado en el grupo; BZ = con flag 1 y sin retiro previo en la ventana,
+  máx(0, mín(inyección, BX − BY)). La fórmula de prueba de la hoja usa un
+  rango nuevo `{clave:p}` (filas anteriores a la de ejemplo).
+  Sin tocar: CC = CA × BM (la energía de BZ se valoriza con la curva de su
+  fila, como antes) y el flag (BG) sigue con "> capacidad".
+- Reemplazos (`reasignaciones.construir_reemplazos`): se descartan los de
+  CTF, que no es un servicio de los BESS (pedido del usuario: "ese control no
+  entra en los bess hay que quitarlo aunque salga"). No cambiaba montos.
+
+**Verificación:** `test_re545_ultima_hora_t1.py` (3: cuenta hasta el
+margen, se corta en el primer retiro, sin margen no asigna);
+`test_reasignaciones` ajustado (CTF fuera del cuadro). Corrida de punta a
+punta: fórmulas de BX y BZ en la hoja. Suite completa OK.

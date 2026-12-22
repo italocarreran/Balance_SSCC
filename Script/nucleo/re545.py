@@ -322,10 +322,17 @@ ORIGEN_COLUMNAS_RE545 = {
         "pasar el tope: Edisp_T (cuadro 5) − Energía ya Asignada − suma de "
         f"SSCC ultima hora de su {_GRUPO}."
     ),
-    "BX": f"Margen ultima hora de su {_GRUPO} (cuadro 5).",
+    "BX": (
+        "Margen ultima hora de la VENTANA ANTERIOR de la misma central "
+        "(cuadro del resumen por central y ventana): la energía de la "
+        "última hora de T que se identifica en T+1 (RE545, Componente 2, "
+        "numeral 3 b)."
+    ),
     "BZ": (
-        "8 × flag ultima hora de su central + ventana (cuadro 5) si la "
-        "inyeccion orden cronologico es mayor o igual a 0; si no, 0."
+        "Si el flag ultima hora de su central + ventana es 1: la inyección "
+        "orden cronológico de la fila (si es positiva), contada en orden "
+        "hasta completar la Energia Ultima hora o hasta el primer retiro "
+        "de la ventana. Si no, 0 (RE545, Componente 2, numeral 3 b)."
     ),
     "CE": (
         f"Por {_GRUPO}: máx(0, Σ Total C1 − Σ Total C2), repartido entre sus "
@@ -357,8 +364,12 @@ FORMULAS_PRUEBA_RE545 = {
         f"SUMIFS({{R_Edisp_T:r}},{_VENTANA_RE})-{{BT}}"
         f"-SUMIFS({{BV:r}},{_GRUPO_RE}))))"
     ),
-    "BX": f"=SUMIFS({{R_Margen:r}},{_VENTANA_RE})",
-    "BZ": f"=IF({{BW}}<0,0,8)*SUMIFS({{R_flag:r}},{_VENTANA_RE})",
+    "BX": "=SUMIFS({R_Margen:r},{R_Central:r},{clave},{R_Ventana:r},{T}-1)",
+    "BZ": (
+        f"=IF(OR(SUMIFS({{R_flag:r}},{_VENTANA_RE})=0,"
+        "COUNTIFS({clave:a},{clave},{T:a},{T},{BW:a},\"<0\")>0),0,"
+        "MAX(0,MIN({BW},{BX}-SUMIFS({BZ:p},{clave:p},{clave},{T:p},{T}))))"
+    ),
     "CE": (
         f"=IF(SUMIFS({{AU:r}},{_GRUPO_RE})=0,0,MAX(SUMIFS({{BO:r}},"
         f"{_GRUPO_RE})-SUMIFS({{CC:r}},{_GRUPO_RE}),0)*{{AU}}"

@@ -1111,7 +1111,7 @@ def _terminar_cuadros(
             ws[f"{letra_monto}{fila}"].fill = claro
 
 
-_MARCADOR_PRUEBA = re.compile(r"\{([^{}:@]+)(?::([rab]))?(?:@(-?\d+))?\}")
+_MARCADOR_PRUEBA = re.compile(r"\{([^{}:@]+)(?::([rabp]))?(?:@(-?\d+))?\}")
 
 
 def _formula_de_prueba(plantilla, letras, rangos, fila):
@@ -1129,6 +1129,10 @@ def _formula_de_prueba(plantilla, letras, rangos, fila):
             return f"${letra}${primera}:${letra}${ultima}"
         if rango == "a":
             return f"${letra}${primera}:{letra}{fila}"
+        if rango == "p":
+            # Las filas ANTERIORES a la de ejemplo (desde la de
+            # encabezados, que SUMIFS/COUNTIFS ignoran por ser texto).
+            return f"${letra}${primera - 1}:{letra}{fila - 1}"
         if rango == "b":
             # Hasta una fila DESPUES de la tabla (vacia): en la ultima
             # fila el rango no queda al reves (Excel lo daria vuelta e

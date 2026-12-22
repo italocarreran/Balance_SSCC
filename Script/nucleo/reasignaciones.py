@@ -343,6 +343,13 @@ def construir_reemplazos(horas, aamm, nombres, registrar=print):
         (horas["Fecha"].dt.year == anio) & (horas["Fecha"].dt.month == mes)
     ]
 
+    # CTF no es un servicio de los BESS (no entra en E Costos ni en
+    # RE545): sus reemplazos no van al cuadro (pedido del usuario,
+    # 2026-12-21).
+    horas = horas[
+        ~horas["Concepto"].astype(str).str.upper().str.startswith("CTF")
+    ]
+
     filas = {}
     propias = 0
     for fila in horas.itertuples(index=False):
