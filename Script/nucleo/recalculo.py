@@ -12,7 +12,8 @@ sobre una COPIA del archivo:
     11_PAGOS_BESS_AAMM_recalculado.xlsx. El SAE_AAMM.csv no va: es interno
     (pedido del usuario 2026-11-23);
   - todo lo que el calculo necesita sale del propio 11_: las hojas de
-    entrada (Centrales, Medidores, Ofertas SSCC, CMg, FD, FMA, Subastas)
+    entrada (Centrales, Mes anterior, Medidores, Ofertas SSCC, CMg, FD,
+    FMA, Subastas)
     y, para PRORRATA_RETIROS y el Resumen, la prorrata de retiros, que
     se toma del cuadro 2 de la hoja PRORRATA_RETIROS (cuarto,
     suministrador, prorrata) porque el Excel de la prorrata no va en el
@@ -27,16 +28,12 @@ import shutil
 import tempfile
 from pathlib import Path
 
-import pandas as pd
-
-from .lector import abrir_excel, leer_excel
+from .lector import abrir_excel
 from .parametros import (
     HOJA_CALCULO_ECOSTOS, HOJA_CALCULO_RE545, HOJA_CENTRALES,
     HOJA_COMPENSACION_CENTRAL, HOJA_PRORRATA_RETIROS, HOJA_RESUMEN,
 )
-from .prorrata_retiros import (
-    COL_CUARTO, COL_PRORRATA, COL_SUMINISTRADOR, HOJA_ORIGEN,
-)
+from .prorrata_retiros import prorrata_desde_hoja  # noqa: F401
 from .rutas import nombre_salida
 from .utiles import ErrorEntrada
 
@@ -82,40 +79,6 @@ def buscar_11(carpetas):
     return None
 
 
-def prorrata_desde_hoja(ruta_11):
-    """
-    La prorrata de retiros (cuarto, suministrador, prorrata) del cuadro 2
-    de la hoja PRORRATA_RETIROS, con los nombres del Excel de origen.
-    """
-
-    try:
-        crudo = leer_excel(ruta_11, sheet_name=HOJA_PRORRATA_RETIROS, header=None)
-    except ValueError as error:
-        raise ErrorEntrada(
-            f"{Path(ruta_11).name} no tiene la hoja '{HOJA_PRORRATA_RETIROS}': "
-            f"de ahi sale la prorrata de retiros."
-        ) from error
-
-    for fila in range(min(len(crudo), 10)):
-        valores = [str(v).strip() if pd.notna(v) else "" for v in crudo.iloc[fila]]
-        for col in range(len(valores) - 2):
-            if (
-                valores[col] == COL_CUARTO
-                and valores[col + 1] == COL_SUMINISTRADOR
-                and valores[col + 2].startswith(COL_PRORRATA)
-            ):
-                tabla = crudo.iloc[fila + 1:, col:col + 3]
-                tabla.columns = [COL_CUARTO, COL_SUMINISTRADOR, COL_PRORRATA]
-                tabla = tabla[pd.to_numeric(tabla[COL_CUARTO], errors="coerce").notna()]
-                if tabla.empty:
-                    break
-                return tabla.reset_index(drop=True)
-    raise ErrorEntrada(
-        f"La hoja '{HOJA_PRORRATA_RETIROS}' de {Path(ruta_11).name} no trae "
-        f"el cuadro de la prorrata (Cuarto de Hora, Suministrador, Prorrata)."
-    )
-
-
 def recalcular(ruta_11, secciones, registrar=print):
     """
     Recalcula las secciones pedidas (ids de SECCIONES_RECALCULO) sobre una
@@ -149,16 +112,6 @@ def recalcular(ruta_11, secciones, registrar=print):
         copia_caso = caso / nombre_salida(aamm)
         registrar(f"Copiando {ruta_11.name} (el original no se modifica)...")
         shutil.copyfile(ruta_11, copia_caso)
-
-        if {"prorrata_retiros", "resumen"} & set(secciones):
-            registrar(f"Tomando la prorrata de retiros de la hoja '{HOJA_PRORRATA_RETIROS}'...")
-            prorrata = prorrata_desde_hoja(ruta_11)
-            carpeta = caso / "Prorrata retiros"
-            carpeta.mkdir()
-            prorrata.to_excel(
-                carpeta / f"Prorrata_Retiros_{aamm}_def.xlsx",
-                sheet_name=HOJA_ORIGEN, index=False,
-            )
 
         generar_pagos_bess(caso, set(secciones), registrar=registrar, aamm=aamm)
         salida = ruta_11.with_name(f"{ruta_11.stem}{SUFIJO_RECALCULADO}.xlsx")

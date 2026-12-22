@@ -30,6 +30,7 @@ ENTRADAS_OK = {
     "homologacion:homol": "ok",
     "ofertas": "ok",
     "prorrata_archivo": "ok",
+    "mes_anterior_11": "ok",
 }
 
 
@@ -109,7 +110,10 @@ class TestPlan(unittest.TestCase):
         quedan fuera con un aviso y el resto se ejecuta.
         """
 
-        filas = caso_completo(prorrata_archivo="falta")
+        filas = caso_completo(
+            prorrata_archivo="falta",
+            **{"pagos:prorrata_retiros": "pendiente", "pagos:resumen": "pendiente"},
+        )
         todo = {tarea.id for tarea in orquestador.TAREAS}
 
         plan = nucleo.planificar("/caso", "2607", seleccion=todo, filas=filas)
@@ -196,6 +200,30 @@ class TestPlan(unittest.TestCase):
             any("Centrales.xlsx" in b for b in plan["bloqueos"]),
             plan["bloqueos"],
         )
+
+    def test_con_la_prorrata_ya_importada_no_hace_falta_el_excel(self):
+        """Pedido 2026-12-22: lo importado alcanza para volver a calcular."""
+
+        plan = nucleo.planificar(
+            "/caso", "2607", filas=caso_completo(prorrata_archivo="falta"),
+            seleccion={"pagos:prorrata_retiros", "pagos:resumen"},
+        )
+        self.assertTrue(plan["puede_ejecutar"], plan["bloqueos"])
+        self.assertEqual(
+            {t["id"] for t in plan["tareas"] if t["seleccionada"]},
+            {"pagos:prorrata_retiros", "pagos:resumen"},
+        )
+
+    def test_un_mes_sin_ventana_anterior_no_ofrece_su_hoja(self):
+        filas = [f for f in caso_completo() if f["id"] not in (
+            "mes_anterior_11", "consolidado:mes_anterior")]
+        plan = nucleo.planificar(
+            "/caso", "2610", filas=filas,
+            seleccion={t.id for t in orquestador.TAREAS},
+        )
+        self.assertTrue(plan["puede_ejecutar"], plan["bloqueos"])
+        self.assertNotIn("consolidado:mes_anterior", {t["id"] for t in plan["tareas"]})
+        self.assertFalse(any("Mes anterior" in a for a in plan["advertencias"]))
 
     def test_sin_el_excel_de_prorrata_se_hace_todo_lo_demas(self):
         """
@@ -437,7 +465,7 @@ class TestCorrida(unittest.TestCase):
         self.assertEqual(
             consolidado[0],
             (
-                "centrales", "cmg", "fd", "fma", "medidores",
+                "centrales", "cmg", "fd", "fma", "medidores", "mes_anterior",
                 "ofertas_sscc", "subastas",
             ),
         )

@@ -44,13 +44,13 @@ from .externos import Homologacion
 from .parametros import (
     ARCHIVO_CENTRALES, ARCHIVO_CMG, ARCHIVO_MEDIDAS_SAE, ARCHIVO_SALIDA,
     FMA_CON_CTF,
-    HOJA_COMPENSACION_CENTRAL, HOJA_DICCIONARIO, HOJA_RESUMEN_BESS,
+    HOJA_COMPENSACION_CENTRAL, HOJA_DICCIONARIO, HOJA_MES_ANTERIOR, HOJA_RESUMEN_BESS,
 )
 from .parametros import ARCHIVO_CSV_SAE
 from .proceso import generar_consolidado, generar_pagos_bess
 from .medidas_sae import generar_medidas_sae
 from .soc import generar_soc
-from .rutas import validar_aamm
+from .rutas import ID_FILA_MES_ANTERIOR, validar_aamm
 from .traer import (
     consolidar_subastas, generar_cmg, generar_fma, traer_csv_cmg, traer_fd,
     traer_subastas,
@@ -181,6 +181,7 @@ GRUPO_POR_ID = {grupo.id: grupo for grupo in GRUPOS}
 # en "ok" para que la tarea pueda correr. Son las ENTRADAS que pone la
 # persona (no las genera el programa), que es justo lo que el usuario
 # pidio que bloquee el boton.
+TAREA_MES_ANTERIOR = "consolidado:mes_anterior"
 _REQ_CENTRALES_RESUMEN = ("centrales", f"centrales:{HOJA_RESUMEN_BESS}")
 _REQ_CENTRALES = _REQ_CENTRALES_RESUMEN + (f"centrales:{HOJA_DICCIONARIO}",)
 _REQ_HOMOLOGACION = ("homologacion", f"homologacion:{Homologacion.HOJA_HOMOL}")
@@ -241,6 +242,13 @@ TAREAS = (
         _REQ_CENTRALES, (), (),
     ),
     Tarea(
+        # La ventana 0: lo del mes anterior entra a la planilla aca, y el
+        # calculo ya no abre el 11_ de ese mes.
+        "consolidado:mes_anterior", f"hoja '{HOJA_MES_ANTERIOR}'",
+        "consolidado", "mes_anterior", TAREA_MES_ANTERIOR,
+        (ID_FILA_MES_ANTERIOR,), (), (),
+    ),
+    Tarea(
         "consolidado:medidores", "hoja 'Medidores'",
         "consolidado", "medidores", "consolidado:medidores",
         _REQ_CENTRALES, ("medidas_sae", "soc"),
@@ -282,32 +290,33 @@ TAREAS = (
         _REQ_CENTRALES, ("subastas_xlsx",), ("consolidado:centrales",),
     ),
     # --- Las hojas de calculo de la planilla (en UNA escritura) ------
-    # Ninguna abre un archivo de entrada: todo sale de las hojas de
-    # arriba, incluida 'Centrales'. La hoja 'Centrales' es dependencia
+    # Ninguna abre un archivo de entrada (por eso no llevan requisitos;
+    # PRORRATA_RETIROS si, porque ademas importa la prorrata): todo sale
+    # de las hojas de arriba, incluida 'Centrales'. La hoja 'Centrales' es dependencia
     # OPCIONAL de todo: ordena (si se rehace en la corrida, va antes) y
     # deja viejo lo que sale de ella, pero no bloquea, porque cada paso
     # sabe leer Centrales.xlsx si el libro todavia no tiene la hoja.
     Tarea(
         "pagos:ecostos", "hoja 'Calculo E Costos'",
         "pagos", "ecostos", "pagos:ecostos",
-        _REQ_CENTRALES,
+        (),
         (
             "consolidado:medidores", "consolidado:ofertas_sscc",
             "consolidado:cmg", "consolidado:fd", "consolidado:subastas",
         ),
-        ("consolidado:centrales",),
+        ("consolidado:centrales", TAREA_MES_ANTERIOR),
     ),
     Tarea(
         # Aca se aplican el FD y el FMA de las subastas (AI:AT).
         "pagos:re545", "hoja 'Calculo RE545'",
         "pagos", "re545", "pagos:re545",
-        _REQ_CENTRALES,
+        (),
         (
             "consolidado:medidores", "consolidado:ofertas_sscc",
             "consolidado:cmg", "consolidado:subastas", "consolidado:fd",
             "consolidado:fma",
         ),
-        ("consolidado:centrales",),
+        ("consolidado:centrales", TAREA_MES_ANTERIOR),
     ),
     Tarea(
         # Llego despues que el grafo (venia de otra rama): resume por
@@ -315,18 +324,19 @@ TAREAS = (
         # depende de las dos y del Propietario de la hoja 'Centrales'.
         "pagos:compensacion_central", f"hoja '{HOJA_COMPENSACION_CENTRAL}'",
         "pagos", "compensacion_central", "pagos:compensacion_central",
-        _REQ_CENTRALES_RESUMEN, ("pagos:ecostos", "pagos:re545"),
+        (), ("pagos:ecostos", "pagos:re545"),
         ("consolidado:centrales",),
     ),
     Tarea(
         "pagos:prorrata_retiros", "hoja 'PRORRATA_RETIROS'",
         "pagos", "prorrata_retiros", "pagos:prorrata_retiros",
-        ("prorrata_archivo",), ("pagos:ecostos", "pagos:re545"), (),
+        ("prorrata_archivo",), ("pagos:ecostos", "pagos:re545"),
+        (TAREA_MES_ANTERIOR,),
     ),
     Tarea(
         "pagos:resumen", "hoja 'Resumen'",
         "pagos", "resumen", "pagos:resumen",
-        _REQ_CENTRALES_RESUMEN + ("prorrata_archivo",),
+        (),
         ("pagos:prorrata_retiros",), ("consolidado:centrales",),
     ),
     Tarea(
@@ -360,6 +370,7 @@ NOMBRE_REQUISITO = {
     "soc": "el archivo de SoC del periodo",
     "ofertas": "el archivo *OfertasSSCC*",
     "prorrata_archivo": "el Excel de prorrata de retiros del periodo",
+    ID_FILA_MES_ANTERIOR: "el 11_PAGOS_BESS del mes anterior",
 }
 
 
@@ -381,7 +392,7 @@ ENTRADAS_INICIALES = (
 # del periodo). No bloquean el boton: las hojas que dependen de ellas
 # quedan fuera del plan, a la vista y con el motivo, y se pueden
 # tildar a mano cuando el archivo aparezca.
-ENTRADAS_TARDIAS = ("prorrata_archivo",)
+ENTRADAS_TARDIAS = ("prorrata_archivo", ID_FILA_MES_ANTERIOR)
 
 
 def _nombre_requisito(id_fila):
@@ -555,6 +566,15 @@ def planificar(carpeta_base, aamm, seleccion=None, filas=None):
 
     estado_fila = {fila["id"]: fila["estado"] for fila in filas}
 
+    # La prorrata ya importada alcanza para repartir de nuevo aunque el
+    # Excel de origen ya no este en la carpeta.
+    if any(
+        fila["id"] == "pagos:prorrata_retiros"
+        and (fila["estado"] == "ok" or fila.get("desactualizada"))
+        for fila in filas
+    ):
+        estado_fila["prorrata_archivo"] = "ok"
+
     bloqueos = []
 
     try:
@@ -581,6 +601,10 @@ def planificar(carpeta_base, aamm, seleccion=None, filas=None):
         )
         for id_tarea in sacadas:
             tarea = TAREA_POR_ID[id_tarea]
+            if tarea.fila_estado == TAREA_MES_ANTERIOR and (
+                TAREA_MES_ANTERIOR not in estado_fila
+            ):
+                continue  # este mes no lleva ventana del mes anterior
             faltan = [
                 _nombre_requisito(req) for req in tarea.requisitos
                 if estado_fila.get(req) != "ok"
@@ -595,6 +619,9 @@ def planificar(carpeta_base, aamm, seleccion=None, filas=None):
     tareas = []
 
     for tarea in TAREAS:
+
+        if tarea.id == TAREA_MES_ANTERIOR and tarea.fila_estado not in estado_fila:
+            continue
 
         elegida = tarea.id in seleccion
 

@@ -58,6 +58,7 @@ Script/
         re545_resumen.py       <- RE545 AW:BG y BV
         re545_componentes.py   <- RE545 BI:CE
         impacto_fd.py          <- cuadro Impacto FD de E Costos y RE545: mismo calculo con FD = 1, por central + ventana (obs. O2026-0053465)
+        hoja_mes_anterior.py   <- la hoja 'Mes anterior': lo de ventana_anterior.py importado a la planilla; el calculo lee la hoja, no el 11_
         prorrata_retiros.py    <- prorrata 15-min: quien paga, cuarto a cuarto
         compensacion.py        <- quien recibe: por central/ciclo, por central y por empresa
         equivalencias.py       <- buscar una central con todos sus nombres del Diccionario (aviso DIC-002)
@@ -211,8 +212,8 @@ importable como cualquier módulo.
   | cada `hoja '...'` de entrada | **Actualizar** | `generar_consolidado` con esa sola sección |
   | cada `hoja '...'` de cálculo | **Calcular** | `generar_pagos_bess` con esa sola |
   | `11_PAGOS_BESS_AAMM.xlsx/COMPENSACION_CENTRAL` | **Resumir** | compensación por central y ciclo/ventana y total por central (E Costos y RE545 lado a lado, con total) y total por empresa |
-  | `11_PAGOS_BESS_AAMM.xlsx/PRORRATA_RETIROS` | **Traer** | reparte el monto de cada cuarto de hora segun `Prorrata 15min` |
-  | `11_PAGOS_BESS_AAMM.xlsx/Resumen` | **Asignar** | consolida `RECIBE`, `PAGA` y `NETO` por empresa |
+  | `11_PAGOS_BESS_AAMM.xlsx/PRORRATA_RETIROS` | **Traer** | importa `Prorrata 15min` y reparte el monto de cada cuarto de hora; sin el Excel, usa la prorrata de la propia hoja |
+  | `11_PAGOS_BESS_AAMM.xlsx/Resumen` | **Asignar** | consolida `RECIBE`, `PAGA` y `NETO` por empresa, con la prorrata de `PRORRATA_RETIROS` (no abre el Excel) |
   | `SAE_AAMM.csv` | **Generar** | el CSV de pagos que se sube: `Monto a compensar` de Calculo E Costos + Calculo RE545 por bloque y configuración (`csv_sae.generar_csv_sae`) |
   | `Log/Control_corrida.xlsx` | (sin botón) | lo deja cada corrida: `Ejecucion`, `Alertas` y `Log` |
 

@@ -19,6 +19,7 @@ from .ecostos import (
     completar_calculo_e_costos_grupos, construir_calculo_e_costos,
     renombrar_calculo_e_costos,
 )
+from . import hoja_mes_anterior, ventana_anterior
 from .manifiesto import construir_manifiesto
 from .ecostos_prorratas import agregar_central_fd, mapa_unidad_fd_a_central
 from .factores_subastas import leer_fma_consolidado, subastas_con_fd_y_fma
@@ -50,12 +51,12 @@ from .parametros import (
     ARCHIVO_CENTRALES, ARCHIVO_CMG, ARCHIVO_MEDIDAS_SAE,
     CARPETA_DB_SUBASTAS, CARPETA_FD_FMA, COLUMNA_CENTRAL, HOJA_CENTRALES,
     HOJA_CALCULO_ECOSTOS, HOJA_CALCULO_RE545,
-    HOJA_CMG, HOJA_FD, HOJA_FMA, HOJA_MEDIDORES, HOJA_OFERTAS_SSCC,
-    HOJA_RESUMEN_BESS, HOJA_SUBASTAS,
+    HOJA_CMG, HOJA_FD, HOJA_FMA, HOJA_MEDIDORES, HOJA_MES_ANTERIOR,
+    HOJA_OFERTAS_SSCC, HOJA_PRORRATA_RETIROS, HOJA_RESUMEN_BESS, HOJA_SUBASTAS,
 )
 from .prorrata_retiros import (
     buscar_archivo_prorrata, construir_prorrata_retiros,
-    leer_prorrata_retiros,
+    hoja_prorrata_al_dia, leer_prorrata_hoja, leer_prorrata_retiros,
 )
 from .compensacion import (
     construir_compensacion_central, construir_resumen, detalle_combinado,
@@ -165,6 +166,15 @@ def generar_consolidado(
                 centrales_a_escribir = centrales_leidas["datos"]
                 hojas_regenerar.add(HOJA_CENTRALES)
         return centrales_leidas["datos"]
+
+    # La ultima ventana del mes anterior entra a la planilla aca, una vez.
+    cuadros_mes_anterior = None
+    if "mes_anterior" in secciones_activas:
+        ventana_antes = _importar_mes_anterior(
+            rutas, aamm, registrar, exigir=len(secciones_activas) == 1
+        )
+        if ventana_antes is not None:
+            cuadros_mes_anterior = hoja_mes_anterior.cuadros(ventana_antes)
 
     df_medidores = None
     avisos, incidencias = [], []
@@ -468,6 +478,7 @@ def generar_consolidado(
         centrales=centrales_a_escribir,
         tablas_fma=tablas_fma,
         df_reemplazos=df_reemplazos,
+        cuadros_mes_anterior=cuadros_mes_anterior,
     )
 
     # El control "Centrales por origen" con lo que haya ya en la
@@ -478,6 +489,34 @@ def generar_consolidado(
     registrar(f"Listo: {rutas['salida']}")
 
     return rutas["salida"]
+
+
+def _importar_mes_anterior(rutas, aamm, registrar, exigir):
+    """
+    La VentanaAnterior del 11_ de 'Mes anterior/' para la hoja 'Mes
+    anterior', o None si no corresponde o falta el archivo (con exigir,
+    eso es un error: se pidio solo esa hoja).
+    """
+
+    anio, mes = periodo_desde_aamm(validar_aamm(aamm))
+    if not ventana_anterior.aplica(anio, mes):
+        motivo = (
+            f"{aamm} no lleva la ultima ventana del mes anterior: la hoja "
+            f"'{HOJA_MES_ANTERIOR}' no hace falta."
+        )
+    else:
+        ruta = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
+        if ruta is not None:
+            return hoja_mes_anterior.importar(ruta, anio, mes, registrar)
+        motivo = (
+            f"No esta el 11_PAGOS_BESS del mes anterior en "
+            f"{rutas['mes_anterior_dir']} (boton Traer de su fila): la hoja "
+            f"'{HOJA_MES_ANTERIOR}' queda como estaba."
+        )
+    if exigir:
+        raise ErrorEntrada(motivo)
+    registrar(f"  {motivo}")
+    return None
 
 
 def _leer_medidores_del_libro(ruta_salida, registrar):
@@ -906,43 +945,81 @@ def _resultado_aparte(aparte, registrar):
     return resultado
 
 
+class _MesAnterior:
+    """
+    Lo del mes anterior para esta corrida: la hoja 'Mes anterior' de la
+    planilla, leida una sola vez y solo si hace falta. Si la planilla no
+    la tiene pero esta el 11_, se importa y queda en a_escribir.
+    """
+
+    def __init__(self, rutas, aamm, registrar):
+        self.rutas = rutas
+        self.registrar = registrar
+        self.anio, self.mes = (
+            periodo_desde_aamm(validar_aamm(aamm)) if aamm else (None, None)
+        )
+        self.aplica = ventana_anterior.aplica(self.anio, self.mes)
+        self.a_escribir = None
+        self.archivo = None
+        self._leido = False
+        self._ventana = None
+
+    def ventana(self):
+        if not self._leido:
+            self._leido = True
+            if self.aplica:
+                self._ventana, origen = hoja_mes_anterior.obtener(
+                    self.rutas, self.anio, self.mes, self.registrar
+                )
+                if origen == "archivo":
+                    self.a_escribir = hoja_mes_anterior.cuadros(self._ventana)
+                    self.archivo = self._ventana.ruta
+                elif origen == "hoja":
+                    # Al importar ya se reviso; aca se repite para que la
+                    # alerta quede en el control de esta corrida.
+                    ventana_anterior.revisar_calendario(
+                        self._ventana.ruta,
+                        *ventana_anterior.anterior(self.anio, self.mes),
+                        self._ventana.desfase_cuartos, self.registrar,
+                    )
+        return self._ventana
+
+
 def _con_ventana_anterior(
-    rutas, aamm, df_medidores, df_resumen_ventana, diccionario,
-    df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma,
-    quiere_fma, registrar,
+    mes_anterior, df_medidores, df_resumen_ventana, diccionario,
+    df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma, registrar,
 ):
     """
     Las entradas del calculo con la ultima ventana del mes anterior como
-    ventana 0 (ver ventana_anterior.py), o tal cual si no corresponde. Sin el
-    11_ anterior se avisa y la ventana 0 queda solo con las horas del mes.
-    Devuelve las mismas tablas y la ruta del 11_ usado (o None).
+    ventana 0 (ver ventana_anterior.py), o tal cual si no corresponde. Sale
+    de la hoja 'Mes anterior'; sin ella (ni el 11_ para importarla) se avisa
+    y la ventana 0 queda solo con las horas del mes.
     """
 
-    from . import ventana_anterior
     from .ofertas_sscc import calcular_s
 
     sin_cambio = (
-        df_medidores, df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma, None,
+        df_medidores, df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma,
     )
-    if not aamm:
-        return sin_cambio
-    anio, mes = periodo_desde_aamm(validar_aamm(aamm))
-    if not ventana_anterior.aplica(anio, mes):
+    if not mes_anterior.aplica:
         return sin_cambio
 
-    ruta = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
-    if ruta is None:
+    ventana = mes_anterior.ventana()
+    if ventana is None:
         registrar(
-            "  [AVISO] La ventana 0 es la ultima ventana del mes anterior, pero "
-            "no esta su 11_PAGOS_BESS en 'Mes anterior/' (boton Traer): se "
-            "calcula solo con las horas de este mes."
+            f"  [AVISO] La ventana 0 es la ultima ventana del mes anterior, "
+            f"pero la planilla no tiene la hoja '{HOJA_MES_ANTERIOR}' (trae el "
+            f"11_ a 'Mes anterior/' e importala con su boton): se calcula solo "
+            f"con las horas de este mes."
         )
         return sin_cambio
 
-    ventana = ventana_anterior.leer_ventana_anterior(
-        ruta, anio, mes, registrar=registrar, quiere_fd=df_fd_csf is not None,
-        quiere_fma=quiere_fma,
-    )
+    if tablas_fma is not None and ventana.tablas_fma is None:
+        raise ErrorEntrada(
+            f"La hoja '{HOJA_MES_ANTERIOR}' no trae el FMA (el 11_ del que se "
+            f"importo no tenia la hoja {HOJA_FMA}) y Calculo RE545 lo necesita. "
+            f"Trae un 11_ completo del mes anterior y vuelve a importarla."
+        )
     antes, _ = completar_ofertas_en_medidores(
         ventana.medidores, ventana.wxy, df_resumen_ventana, diccionario,
         registrar=registrar,
@@ -951,46 +1028,44 @@ def _con_ventana_anterior(
     unido["Indicador_Ventana_Oferta"] = calcular_s(
         unido["Ventana"], unido["Oferta_Completa_Dia"]
     ).to_numpy()
-    df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma = ventana_anterior.unir_entradas(
+    return (unido, *ventana_anterior.unir_entradas(
         ventana, df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma,
-    )
-    return unido, df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma, ruta
+    ))
 
 
 def _con_prorrata_anterior(
-    rutas, aamm, fuente_prorrata, df_ecostos, df_re545, registrar,
+    mes_anterior, fuente_prorrata, df_ecostos, df_re545, registrar,
 ):
     """
-    La prorrata del mes con la del mes anterior para los cuartos de la
-    ventana 0 que son de ese mes (Bloque horario <= 0, ver
-    ventana_anterior.py). Devuelve (prorrata, ruta del 11_ usado o None).
+    La prorrata del mes mas la del mes anterior (hoja 'Mes anterior') para
+    los cuartos de la ventana 0 que son de ese mes (Bloque horario <= 0) y
+    que fuente_prorrata no traiga ya.
     """
-
-    from . import ventana_anterior
 
     pedidos = set()
     for df in (df_ecostos, df_re545):
         if df is not None and "Bloque horario" in df.columns:
             q = pd.to_numeric(df["Bloque horario"], errors="coerce")
             pedidos.update(int(v) for v in q[q <= 0].dropna().unique())
-    if not pedidos or not aamm:
-        return fuente_prorrata, None
+    pedidos -= set(fuente_prorrata["Cuarto de Hora"])
+    if not pedidos or not mes_anterior.aplica:
+        return fuente_prorrata
 
-    anio, mes = periodo_desde_aamm(validar_aamm(aamm))
-    ruta = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
-    if ruta is None:
+    ventana = mes_anterior.ventana()
+    if ventana is None:
         registrar(
             f"  [AVISO] {len(pedidos)} cuarto(s) de la ventana 0 son del mes "
-            "anterior y su prorrata sale del 11_ de ese mes, que no esta en "
-            "'Mes anterior/': quedan sin repartir."
+            f"anterior y su prorrata sale de la hoja '{HOJA_MES_ANTERIOR}', que "
+            f"no esta en la planilla: quedan sin repartir."
         )
-        return fuente_prorrata, None
+        return fuente_prorrata
 
-    antes = ventana_anterior.leer_prorrata_anterior(
-        ruta, pedidos, registrar=registrar, anio=anio, mes=mes,
+    antes = hoja_mes_anterior.prorrata_de(ventana, pedidos)
+    registrar(
+        f"  Prorrata de la ventana 0 desde la hoja '{HOJA_MES_ANTERIOR}': "
+        f"{antes['Cuarto de Hora'].nunique()} de {len(pedidos)} cuarto(s)."
     )
-    unida = pd.concat([antes, fuente_prorrata], ignore_index=True)
-    return unida, ruta
+    return pd.concat([antes, fuente_prorrata], ignore_index=True)
 
 
 def _calcular_re545_desde(entradas, registrar=print):
@@ -1096,7 +1171,7 @@ def generar_pagos_bess(
     quiere_calculo = quiere_ecostos or quiere_re545
 
     df_medidores = None
-    archivo_11_anterior = None
+    mes_anterior = _MesAnterior(rutas, aamm, registrar)
     df_wxy = df_resumen_ventana = None
     df_matriz_centrales = None
     df_cmg = df_subastas = None
@@ -1176,17 +1251,18 @@ def generar_pagos_bess(
         )
 
         # Ventana 0 completa (desde PRIMER_MES_VENTANA_0_COMPLETA): las
-        # filas de la ultima ventana del mes anterior, de su 11_, entran
+        # filas de la ultima ventana del mes anterior (hoja 'Mes
+        # anterior', importada de su 11_) entran
         # al principio de cada central, y lo que se busca para ellas
         # (CMg, Subastas, FD, FMA) se suma a esas tablas. Ver
         # ventana_anterior.py.
         (
             df_medidores, df_cmg, df_subastas, df_fd_csf, df_fd_cpf,
-            tablas_fma, archivo_11_anterior,
+            tablas_fma,
         ) = _con_ventana_anterior(
-            rutas, aamm, df_medidores, df_resumen_ventana, diccionario,
+            mes_anterior, df_medidores, df_resumen_ventana, diccionario,
             df_cmg, df_subastas, df_fd_csf, df_fd_cpf, tablas_fma,
-            quiere_fma=quiere_re545, registrar=registrar,
+            registrar=registrar,
         )
 
         mapa_barra = construir_mapa_barra(resumen)
@@ -1357,9 +1433,7 @@ def generar_pagos_bess(
         )
         # Hojas guardadas con la numeracion de antes (-59..0): se renumeran
         # al vuelo, no hay que recalcularlas.
-        from .ventana_anterior import renumerar_de_antes
-
-        df_ecostos_asignacion, df_re545_asignacion = renumerar_de_antes(
+        df_ecostos_asignacion, df_re545_asignacion = ventana_anterior.renumerar_de_antes(
             df_ecostos_asignacion, df_re545_asignacion, registrar=registrar,
         )
         # Quien RECIBE. El Resumen tambien lo necesita (es su columna
@@ -1388,27 +1462,43 @@ def generar_pagos_bess(
                 f"{len(df_compensacion_empresa):,} empresas reciben."
             )
 
-        # Quien PAGA. Solo aca hace falta el Excel de la prorrata.
+        # Quien PAGA. El Excel de la prorrata solo se abre al importar
+        # PRORRATA_RETIROS; el Resumen solo usa la que ya esta en esa hoja
+        # (pedido del usuario 2026-12-22: "una vez importado se trabaja
+        # con lo que esta dentro del mismo Excel").
         if quiere_prorrata or quiere_resumen:
-            archivo_prorrata = buscar_archivo_prorrata(
-                rutas["prorrata_retiros_dir"], aamm
-            )
-            if archivo_prorrata is None:
-                raise ErrorEntrada(
-                    f"No se encontro Prorrata_Retiros_AAMM_pre/def.xlsx en "
-                    f"{rutas['prorrata_retiros_dir']}."
+            cuadro_1 = totales_hoja = None
+            if quiere_prorrata:
+                archivo_prorrata = buscar_archivo_prorrata(
+                    rutas["prorrata_retiros_dir"], aamm
                 )
-            registrar(f"Leyendo {archivo_prorrata.name}/Prorrata 15min...")
-            fuente_prorrata = leer_prorrata_retiros(
-                archivo_prorrata, registrar=registrar
-            )
+            if archivo_prorrata is not None:
+                registrar(f"Leyendo {archivo_prorrata.name}/Prorrata 15min...")
+                fuente_prorrata = leer_prorrata_retiros(
+                    archivo_prorrata, registrar=registrar
+                )
+            else:
+                registrar(
+                    f"Leyendo la prorrata de la hoja '{HOJA_PRORRATA_RETIROS}'..."
+                )
+                try:
+                    fuente_prorrata, cuadro_1, totales_hoja = (
+                        leer_prorrata_hoja(rutas["salida"], registrar=registrar)
+                    )
+                except ErrorEntrada as error:
+                    if not quiere_prorrata:
+                        raise
+                    raise ErrorEntrada(
+                        f"No se encontro Prorrata_Retiros_AAMM_pre/def.xlsx en "
+                        f"{rutas['prorrata_retiros_dir']}, y la planilla "
+                        f"todavia no tiene la prorrata importada."
+                    ) from error
             # Los cuartos de la ventana 0 que son del mes anterior se
-            # reparten con la prorrata de ese mes (de su 11_).
-            fuente_prorrata, archivo_11_prorrata = _con_prorrata_anterior(
-                rutas, aamm, fuente_prorrata, df_ecostos_asignacion,
+            # reparten con la prorrata de ese mes (hoja 'Mes anterior').
+            fuente_prorrata = _con_prorrata_anterior(
+                mes_anterior, fuente_prorrata, df_ecostos_asignacion,
                 df_re545_asignacion, registrar,
             )
-            archivo_11_anterior = archivo_11_anterior or archivo_11_prorrata
             (
                 df_compensacion_cuarto,
                 df_prorrata_retiros,
@@ -1422,6 +1512,23 @@ def generar_pagos_bess(
                 f"{len(df_prorrata_retiros):,} asignaciones; "
                 f"{len(df_pagos_suministrador):,} suministradores."
             )
+            # El Resumen solo: si la hoja quedo atras (se recalculo E
+            # Costos o RE545, o se corrigio algo en el Cuadro N° 2),
+            # se rehace con su misma prorrata para que cuadre con el.
+            if not quiere_prorrata:
+                if hoja_prorrata_al_dia(
+                    cuadro_1, totales_hoja, df_compensacion_cuarto,
+                    df_pagos_suministrador,
+                ):
+                    df_prorrata_retiros = None
+                    df_compensacion_cuarto = None
+                else:
+                    hojas_regenerar.add(HOJA_PRORRATA_RETIROS)
+                    registrar(
+                        f"  '{HOJA_PRORRATA_RETIROS}' no cuadraba con el calculo "
+                        f"o con su Cuadro N° 2: se actualiza "
+                        f"tambien, con su misma prorrata."
+                    )
 
         if quiere_resumen:
             registrar("Resumen: RECIBE, PAGA y NETO por empresa...")
@@ -1473,7 +1580,7 @@ def generar_pagos_bess(
         ("Centrales",
          rutas["centrales"] if origen_centrales == "archivo" else None),
         ("Prorrata retiros", archivo_prorrata),
-        ("11_ del mes anterior (ventana 0)", archivo_11_anterior),
+        ("11_ del mes anterior (ventana 0)", mes_anterior.archivo),
     ])
 
     # Todo por nombre: son trece tablas y el orden posicional ya se
@@ -1501,6 +1608,7 @@ def generar_pagos_bess(
         conciliacion=conciliacion,
         periodo=periodo_medidores,
         ruta_control=rutas["control"],
+        cuadros_mes_anterior=mes_anterior.a_escribir,
     )
 
     avanzar(100)
