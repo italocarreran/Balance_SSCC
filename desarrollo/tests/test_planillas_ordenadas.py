@@ -564,7 +564,10 @@ class TestUnaSolaPlanilla(unittest.TestCase):
 
             hojas = pd.ExcelFile(ruta).sheet_names
 
-            self.assertEqual(hojas, list(nucleo.ORDEN_HOJAS_SALIDA))
+            # 'Mes anterior' solo existe desde noviembre 2026 (ventana 0).
+            self.assertEqual(hojas, [
+                h for h in nucleo.ORDEN_HOJAS_SALIDA if h != "Mes anterior"
+            ])
             self.assertEqual(hojas[0], nucleo.HOJA_RESUMEN)
             # La ultima es la foto de Centrales.xlsx: el maestro del
             # que sale todo lo demas.

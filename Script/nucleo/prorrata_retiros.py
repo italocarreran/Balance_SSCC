@@ -24,6 +24,8 @@ import numpy as np
 import pandas as pd
 
 from .lector import abrir_excel, leer_excel
+from .parametros import HOJA_PRORRATA_RETIROS
+from .unidades import sin_unidad
 from .utiles import ErrorEntrada, normalizar
 
 
@@ -69,6 +71,49 @@ def buscar_archivo_prorrata(carpeta, aamm=None):
     return candidatos[0] if candidatos else None
 
 
+def _limpiar(df, origen, registrar):
+    """Las tres columnas con su tipo, sin filas inutiles ni repetidas."""
+
+    cuarto = pd.to_numeric(df[COL_CUARTO], errors="coerce")
+    prorrata = pd.to_numeric(df[COL_PRORRATA], errors="coerce")
+    suministrador = df[COL_SUMINISTRADOR].fillna("").astype(str).str.strip()
+
+    # Fila utilizable = tiene cuarto y tiene empresa. Una prorrata
+    # vacia se lee como 0 (esa empresa no retiro en ese cuarto).
+    utilizable = cuarto.notna() & suministrador.ne("")
+    descartadas = int((~utilizable).sum())
+    if descartadas:
+        registrar(
+            f"  Prorrata: {descartadas:,} fila(s) sin cuarto de hora o sin "
+            "suministrador; se ignoran."
+        )
+    df = pd.DataFrame({
+        COL_CUARTO: cuarto[utilizable].astype(int),
+        COL_SUMINISTRADOR: suministrador[utilizable],
+        COL_PRORRATA: prorrata[utilizable].fillna(0.0).astype(float),
+    }).reset_index(drop=True)
+    if df.empty:
+        raise ErrorEntrada(
+            f"{origen} no tiene ninguna fila utilizable "
+            "(se esperan A: cuarto de hora, B: suministrador, C: prorrata)."
+        )
+
+    # Una empresa repetida dentro del mismo cuarto no es un error: se
+    # suman sus pesos, que es lo que significan dos retiros en el mismo
+    # cuarto de hora.
+    repetidas = df.duplicated([COL_CUARTO, COL_SUMINISTRADOR]).sum()
+    if repetidas:
+        registrar(
+            f"  Prorrata: {int(repetidas):,} fila(s) con el mismo cuarto y "
+            "suministrador; se suman sus pesos."
+        )
+        df = (
+            df.groupby([COL_CUARTO, COL_SUMINISTRADOR], as_index=False)[COL_PRORRATA]
+            .sum()
+        )
+    return df
+
+
 def leer_prorrata_retiros(ruta, registrar=None):
     """Lee la hoja ``Prorrata 15min``: A cuarto, B suministrador, C prorrata.
 
@@ -98,43 +143,7 @@ def leer_prorrata_retiros(ruta, registrar=None):
         names=list(COLUMNAS_ORIGEN),
     )
 
-    cuarto = pd.to_numeric(df[COL_CUARTO], errors="coerce")
-    prorrata = pd.to_numeric(df[COL_PRORRATA], errors="coerce")
-    suministrador = df[COL_SUMINISTRADOR].fillna("").astype(str).str.strip()
-
-    # Fila utilizable = tiene cuarto y tiene empresa. Una prorrata
-    # vacia se lee como 0 (esa empresa no retiro en ese cuarto).
-    utilizable = cuarto.notna() & suministrador.ne("")
-    descartadas = int((~utilizable).sum())
-    if descartadas:
-        registrar(
-            f"  Prorrata: {descartadas:,} fila(s) sin cuarto de hora o sin "
-            "suministrador; se ignoran."
-        )
-    df = pd.DataFrame({
-        COL_CUARTO: cuarto[utilizable].astype(int),
-        COL_SUMINISTRADOR: suministrador[utilizable],
-        COL_PRORRATA: prorrata[utilizable].fillna(0.0).astype(float),
-    }).reset_index(drop=True)
-    if df.empty:
-        raise ErrorEntrada(
-            f"{ruta.name}/{HOJA_ORIGEN} no tiene ninguna fila utilizable "
-            "(se esperan A: cuarto de hora, B: suministrador, C: prorrata)."
-        )
-
-    # Una empresa repetida dentro del mismo cuarto no es un error: se
-    # suman sus pesos, que es lo que significan dos retiros en el mismo
-    # cuarto de hora.
-    repetidas = df.duplicated([COL_CUARTO, COL_SUMINISTRADOR]).sum()
-    if repetidas:
-        registrar(
-            f"  Prorrata: {int(repetidas):,} fila(s) con el mismo cuarto y "
-            "suministrador; se suman sus pesos."
-        )
-        df = (
-            df.groupby([COL_CUARTO, COL_SUMINISTRADOR], as_index=False)[COL_PRORRATA]
-            .sum()
-        )
+    df = _limpiar(df, f"{ruta.name}/{HOJA_ORIGEN}", registrar)
 
     negativas = int(df[COL_PRORRATA].lt(0).sum())
     if negativas:
@@ -152,6 +161,97 @@ def leer_prorrata_retiros(ruta, registrar=None):
     return df.sort_values(
         [COL_CUARTO, COL_SUMINISTRADOR], kind="stable"
     ).reset_index(drop=True)
+
+
+def prorrata_desde_hoja(ruta_11):
+    """
+    La prorrata de retiros (cuarto, suministrador, prorrata) del cuadro 2
+    de la hoja PRORRATA_RETIROS, con los nombres del Excel de origen.
+    """
+
+    return _cuadros_de_la_hoja(ruta_11)[0]
+
+
+def _cuadros_de_la_hoja(ruta_11):
+    """(Cuadro N° 2 sin el pago, {cuarto: monto} del N° 1, nombres del N° 3)."""
+
+    try:
+        crudo = leer_excel(ruta_11, sheet_name=HOJA_PRORRATA_RETIROS, header=None)
+    except (FileNotFoundError, ValueError) as error:
+        raise ErrorEntrada(
+            f"{Path(ruta_11).name} no tiene la hoja '{HOJA_PRORRATA_RETIROS}': "
+            f"de ahi sale la prorrata de retiros. Generala primero con su "
+            f"boton 'Traer'."
+        ) from error
+
+    for fila in range(min(len(crudo), 10)):
+        valores = [
+            sin_unidad(str(v).strip(), HOJA_PRORRATA_RETIROS) if pd.notna(v) else ""
+            for v in crudo.iloc[fila]
+        ]
+        for col in range(len(valores) - 2):
+            if not (
+                valores[col] == COL_CUARTO
+                and valores[col + 1] == COL_SUMINISTRADOR
+                and valores[col + 2].startswith(COL_PRORRATA)
+            ):
+                continue
+            datos = crudo.iloc[fila + 1:]
+            tabla = datos.iloc[:, col:col + 3]
+            tabla.columns = [COL_CUARTO, COL_SUMINISTRADOR, COL_PRORRATA]
+            tabla = tabla[pd.to_numeric(tabla[COL_CUARTO], errors="coerce").notna()]
+            if tabla.empty:
+                break
+
+            montos, nombres = {}, set()
+            for c in range(len(valores) - 1):
+                if valores[c] == COL_CUARTO and valores[c + 1] == COL_MONTO_CUARTO:
+                    q = pd.to_numeric(datos.iloc[:, c], errors="coerce")
+                    m = pd.to_numeric(datos.iloc[:, c + 1], errors="coerce")
+                    montos = {
+                        int(a): float(b) for a, b in zip(q, m)
+                        if pd.notna(a) and pd.notna(b)
+                    }
+                if valores[c] == COL_SUMINISTRADOR and valores[c + 1] == COL_TOTAL_PAGO:
+                    nombres = {
+                        str(v).strip() for v in datos.iloc[:, c].dropna()
+                    } - {"", "Total"}
+            return tabla.reset_index(drop=True), montos, nombres
+    raise ErrorEntrada(
+        f"La hoja '{HOJA_PRORRATA_RETIROS}' de {Path(ruta_11).name} no trae "
+        f"el cuadro de la prorrata (Cuarto de Hora, Suministrador, Prorrata)."
+    )
+
+
+def leer_prorrata_hoja(ruta_salida, registrar=None):
+    """
+    La prorrata ya importada en la planilla, como la de
+    leer_prorrata_retiros(), y con que comparar si la hoja esta al dia:
+    (prorrata, {cuarto: monto} del Cuadro N° 1, nombres del Cuadro N° 3).
+    """
+
+    registrar = registrar or (lambda _mensaje: None)
+    tabla, montos, nombres = _cuadros_de_la_hoja(ruta_salida)
+    df = _limpiar(
+        tabla, f"{Path(ruta_salida).name}/{HOJA_PRORRATA_RETIROS}", registrar
+    )
+    # Una hoja de antes del 2026-12-10 numera el mes anterior de -59 a 0
+    # (ver ventana_anterior.renumerar_de_antes).
+    if df[COL_CUARTO].eq(0).any():
+        df[COL_CUARTO] = df[COL_CUARTO].where(df[COL_CUARTO] > 0, df[COL_CUARTO] - 1)
+        montos = {(q if q > 0 else q - 1): m for q, m in montos.items()}
+    return df, montos, nombres
+
+
+def hoja_prorrata_al_dia(montos, nombres, por_cuarto, pagos):
+    """True si los cuadros 1 y 3 de la hoja son los que salen del calculo."""
+
+    if set(pagos[COL_SUMINISTRADOR]) != set(nombres):
+        return False
+    actual = dict(zip(por_cuarto[COL_CUARTO], por_cuarto[COL_MONTO_CUARTO]))
+    return set(actual) == set(montos) and all(
+        np.isclose(m, montos[q], atol=0.01, rtol=1e-9) for q, m in actual.items()
+    )
 
 
 def _compensacion_por_cuarto(df_ecostos, df_re545):

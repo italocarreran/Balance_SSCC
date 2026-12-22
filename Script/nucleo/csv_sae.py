@@ -267,7 +267,7 @@ def _escribir_prorrata_anterior(rutas, aamm, bloques, registrar):
     la ventana 0 no trae cuartos del mes anterior).
     """
 
-    from . import ventana_anterior
+    from . import hoja_mes_anterior, ventana_anterior
     from .rutas import (
         buscar_11_anterior, buscar_retiros_anterior, nombre_retiros_anterior,
         periodo_desde_aamm,
@@ -288,10 +288,14 @@ def _escribir_prorrata_anterior(rutas, aamm, bloques, registrar):
             "anterior/' (boton Traer de su fila). Traelo y vuelve a generar el CSV."
         )
     # El numero de los cuartos en ese mes: el ultimo cuarto del 11_
-    # anterior (el mismo corrimiento de la ventana 0); sin el, el calendario.
-    ruta_11 = buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes)
+    # anterior, que guarda la hoja 'Mes anterior' (el mismo corrimiento de
+    # la ventana 0). Una planilla sin esa hoja, del 11_; sin el, el calendario.
+    guardada = hoja_mes_anterior.leer(rutas["salida"], anio, mes, registrar)
+    ruta_11 = (guardada.ruta if guardada is not None
+               else buscar_11_anterior(rutas["mes_anterior_dir"], anio, mes))
     a, m = ventana_anterior.anterior(anio, mes)
-    desfase = (ventana_anterior.desfase_cuartos(ruta_11) if ruta_11
+    desfase = (guardada.desfase_cuartos if guardada is not None
+               else ventana_anterior.desfase_cuartos(ruta_11) if ruta_11
                else ventana_anterior.cuartos_del_calendario(a, m))
     if ruta_11:
         ventana_anterior.revisar_calendario(ruta_11, a, m, desfase, registrar, etapa="CSV SAE")

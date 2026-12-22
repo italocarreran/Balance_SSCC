@@ -611,8 +611,7 @@ def buscar_archivo_ofertas(ofertas_dir, anio=None, mes=None):
 # que lo usan sin exigirlo (vigencia.USOS_OPCIONALES).
 ID_FILA_MES_ANTERIOR = "mes_anterior_11"
 TAREAS_MES_ANTERIOR = (
-    "consolidado:ofertas_sscc", "pagos:ecostos", "pagos:re545",
-    "pagos:prorrata_retiros",
+    "consolidado:ofertas_sscc",
 )
 # La fila del parquet de retiros por medidor del mes anterior.
 ID_FILA_RETIROS_ANTERIOR = "mes_anterior_retiros"

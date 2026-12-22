@@ -63,7 +63,7 @@ from .parametros import (
     COLUMNA_CENTRAL, HOJA_CMG, HOJA_FMA,
     HOJA_COMPENSACION_CENTRAL, HOJA_EJECUCION, HOJA_FD, HOJA_LOG,
     HOJA_MATRIZ_CENTRALES, HOJA_REPORTE, HOJA_REPORTE_FICHA,
-    HOJA_MEDIDORES, HOJA_PRORRATA_RETIROS, HOJA_RESUMEN, HOJA_SUBASTAS,
+    HOJA_MEDIDORES, HOJA_MES_ANTERIOR, HOJA_PRORRATA_RETIROS, HOJA_RESUMEN, HOJA_SUBASTAS,
     ORDEN_HOJAS_CONTROL, ORDEN_HOJAS_SALIDA,
 )
 from .re545 import (
@@ -251,6 +251,7 @@ _FILAS_ENCABEZADO = {
     HOJA_MEDIDORES: 3,
     HOJA_CMG: 3,
     HOJA_FD: 3,
+    HOJA_MES_ANTERIOR: 3,
 }
 
 # Hojas con varios cuadros lado a lado y el titulo de cada uno en esta
@@ -269,6 +270,7 @@ _FILAS_TITULO_CUADRO = {
     HOJA_FD: 2,
     HOJA_OFERTAS_SSCC: 2,
     HOJA_CENTRALES: 2,
+    HOJA_MES_ANTERIOR: 2,
 }
 
 # Comentario con la formula en el nombre de la columna de plata de los
@@ -613,6 +615,7 @@ def escribir_pagos_bess(
     conciliacion=None,
     periodo="",
     ruta_control=None,
+    cuadros_mes_anterior=None,
 ):
     """
     Escribe la MITAD DE CALCULO de la planilla de salida: "Calculo E
@@ -767,6 +770,11 @@ def escribir_pagos_bess(
                         celda.comment = _comentario(_NOTAS_PRORRATA[col])
         else:
             _preservar_o_avisar(writer, HOJA_PRORRATA_RETIROS)
+
+        # Solo si la planilla no la tenia (hoja_mes_anterior.obtener).
+        if cuadros_mes_anterior is not None:
+            _escribir_hoja_mes_anterior(writer, cuadros_mes_anterior)
+            escritas.append(HOJA_MES_ANTERIOR)
 
         _preservar_ajenas(writer, wb_existente, set())
         _ordenar_hojas(writer.book, ORDEN_HOJAS_SALIDA)
@@ -1640,7 +1648,7 @@ def _copiar_hoja_existente(wb_origen, nombre_hoja, wb_destino):
 
 _HOJAS_CONSOLIDADO = (
     HOJA_MEDIDORES, HOJA_OFERTAS_SSCC, HOJA_CMG, HOJA_FD, HOJA_SUBASTAS,
-    HOJA_CENTRALES, HOJA_FMA,
+    HOJA_CENTRALES, HOJA_FMA, HOJA_MES_ANTERIOR,
 )
 
 
@@ -1651,6 +1659,17 @@ _HOJAS_CONSOLIDADO = (
 #   - 'NUP' (2026-11-10: el usuario la agrego en Centrales.xlsx, pero
 #     "hay que descartarla al importar a 11_").
 COLUMNAS_DESCARTADAS_RESUMEN = ("energia minima", "nup")
+
+
+def _escribir_hoja_mes_anterior(writer, cuadros):
+    """La hoja 'Mes anterior': [(titulo, tabla)] de hoja_mes_anterior.cuadros()."""
+
+    columna = COLUMNA_MARGEN
+    for titulo, tabla in cuadros:
+        _, columna = _escribir_tabla_con_titulo(
+            writer, HOJA_MES_ANTERIOR, tabla, titulo, fila_inicio=1,
+            columna_inicio=columna,
+        )
 
 
 def _escribir_hoja_centrales(writer, resumen, diccionario):
@@ -1712,6 +1731,7 @@ def escribir_salida(
     centrales=None,
     tablas_fma=None,
     df_reemplazos=None,
+    cuadros_mes_anterior=None,
 ):
     """
     Escribe la MITAD DE ENTRADAS de la planilla de salida: la tabla
@@ -1933,6 +1953,13 @@ def escribir_salida(
             # nada que avisar.
             _copiar_hoja_existente(wb_existente, HOJA_CENTRALES, writer.book)
 
+        # Tampoco se avisa: solo existe desde el primer mes con ventana 0
+        # completa.
+        if cuadros_mes_anterior is not None:
+            _escribir_hoja_mes_anterior(writer, cuadros_mes_anterior)
+        else:
+            _copiar_hoja_existente(wb_existente, HOJA_MES_ANTERIOR, writer.book)
+
         _preservar_ajenas(writer, wb_existente, set())
         _ordenar_hojas(writer.book, ORDEN_HOJAS_SALIDA)
 
@@ -1966,6 +1993,7 @@ def escribir_salida(
             (HOJA_SUBASTAS, df_subastas is not None),
             (HOJA_FMA, tablas_fma is not None),
             (HOJA_CENTRALES, centrales is not None),
+            (HOJA_MES_ANTERIOR, cuadros_mes_anterior is not None),
         )
         if escrita and hoja in regenerar
     ])

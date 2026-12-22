@@ -12,6 +12,9 @@ Desde 2026-10-06 la bitácora está separada en dos: esta, del BESS (`Balance_BE
 
 ## Pendientes abiertos
 
+- **Planilla autocontenida (2026-12-22):** correr 2611 real en Windows y
+  confirmar que la hoja 'Mes anterior' se crea y que los montos no cambian.
+
 - **Reemplazos de SSCC (2026-11-19 (1) y (2)):** en Windows, dejar el
   `7_Reasignaciones_SSCC_2610*.xlsm` en `Subastas/`, regenerar la hoja
   Subastas y recalcular E Costos y RE545. El MW horario sin ponderar queda
@@ -7932,3 +7935,35 @@ la última ventana sigue en 0). Corrida de punta a punta del caso de
 margen, se corta en el primer retiro, sin margen no asigna);
 `test_reasignaciones` ajustado (CTF fuera del cuadro). Corrida de punta a
 punta: fórmulas de BX y BZ en la hoja. Suite completa OK.
+
+## 2026-12-22 — Todo cálculo sale de la planilla: hoja 'Mes anterior' y el Resumen sin abrir la prorrata
+
+- Reporte del usuario: corrigió el nombre de un pagador (El Roble Solar) en
+  `PRORRATA_RETIROS`, corrió el Resumen y salió el antiguo. El Resumen volvía
+  a leer `Prorrata_Retiros_AAMM_*.xlsx`. Pedido: "todo tiene que ser
+  autocontenido [...] lo único que se corre que viene de afuera es cuando yo
+  importo cosas".
+- **Resumen:** usa la prorrata del Cuadro N° 2 de `PRORRATA_RETIROS`
+  (`leer_prorrata_hoja`); el Excel solo lo abre "Traer". Si la hoja quedó
+  atrás (otro monto en el Cuadro N° 1, o nombres del N° 3 distintos a los del
+  N° 2), la rehace con su misma prorrata: manda el Cuadro N° 2. "Traer" sin el
+  Excel reparte con la prorrata de la hoja; con el Excel, la reemplaza.
+- **Hoja nueva 'Mes anterior'** (`hoja_mes_anterior.py`, sección y tarea
+  `mes_anterior`): lo que `leer_ventana_anterior` saca del 11_ anterior más la
+  prorrata de esos cuartos. E Costos, RE545, PRORRATA_RETIROS y el
+  corrimiento de cuartos del SAE leen la hoja. Una planilla sin ella (o con
+  la de otro mes) la importa sola del 11_ la primera vez, como 'Centrales'.
+  No aparece en los meses sin ventana 0 completa (hasta 2610).
+- De paso, el recalculador de los coordinados ahora trae la ventana 0: antes
+  corría sin `Mes anterior/` y la perdía.
+- "Ejecutar todo": las hojas de cálculo ya no exigen `Centrales.xlsx` ni el
+  Excel de prorrata si ya están importados. Las entradas iniciales siguen
+  bloqueando la corrida completa, porque esa sí importa.
+- Queda afuera: el parquet de retiros por medidor (`Mes anterior/`), que solo
+  arma `SAE_AAMM_prorrata_mes_anterior.csv` para el prorrateo. Y Ofertas SSCC
+  sigue leyendo el 11_ anterior al importarse.
+
+**Verificación:** `test_autocontenido.py` (7: borra las carpetas de origen y
+las cinco hojas dan idénticas; nombre corregido; recalculador). Caso
+sintético de noviembre con ventana 0, código anterior contra este: las cinco
+hojas idénticas. Suite completa OK (638). Falta en Windows con 2611 real.

@@ -14,12 +14,12 @@ from .carpetas import relativa
 from .parametros import (
     ARCHIVO_CENTRALES, ARCHIVO_CMG, ARCHIVO_CONTROL, ARCHIVO_MEDIDAS_SAE,
     ARCHIVO_PUNTOS_FALLIDOS, ARCHIVO_REGISTRO, ARCHIVO_SALIDA,
-    CARPETA_AUXILIARES, CARPETA_CMG,
+    CARPETA_AUXILIARES, CARPETA_CMG, CARPETA_MES_ANTERIOR,
     CARPETA_DB_SUBASTAS, CARPETA_FD_FMA, FMA_CON_CTF,
     CARPETA_OFERTAS, CARPETA_PRORRATA_RETIROS, CARPETA_SUBASTAS,
     HOJA_CALCULO_ECOSTOS, HOJA_CALCULO_RE545, HOJA_CENTRALES, HOJA_CMG,
     HOJA_COMPENSACION_CENTRAL, HOJA_DICCIONARIO, HOJA_FD, HOJA_FMA,
-    HOJA_MEDIDORES, HOJA_OFERTAS_SSCC, HOJA_PRORRATA_RETIROS,
+    HOJA_MEDIDORES, HOJA_MES_ANTERIOR, HOJA_OFERTAS_SSCC, HOJA_PRORRATA_RETIROS,
     HOJA_RESUMEN, HOJA_RESUMEN_BESS, HOJA_SUBASTAS, ORDEN_HOJAS_SALIDA,
     PRIMER_MES_VENTANA_0_COMPLETA,
     PROBLEMA_NO_ENCONTRADO, PROBLEMA_SIN_INFORMACION,
@@ -923,6 +923,11 @@ def revisar_estructura(carpeta_base, aamm=None):
     # Cada hoja se actualiza por separado desde su propio boton; si el
     # archivo todavia no existe, se crea al actualizar la primera hoja.
     filas_hojas = _filas_de_hojas(rutas["salida"], SECCIONES_SALIDA, 1)
+    if not (periodo[0] and periodo >= PRIMER_MES_VENTANA_0_COMPLETA):
+        # Sin ventana del mes anterior esa hoja no existe.
+        filas_hojas = [
+            f for f in filas_hojas if f["id"] != "consolidado:mes_anterior"
+        ]
 
     # El archivo esta "ok" solo si TODAS sus hojas tienen datos: que el
     # .xlsx exista no dice nada (se crea entero, con las hojas que
@@ -1031,6 +1036,14 @@ SECCIONES_CONSOLIDADO = (
         (HOJA_CENTRALES,),
     ),
     (
+        "mes_anterior",
+        HOJA_MES_ANTERIOR,
+        f"Importa del 11_PAGOS_BESS de {CARPETA_MES_ANTERIOR}/ la ultima "
+        f"ventana de ese mes y su prorrata: el calculo de la ventana 0 lee "
+        f"esta hoja, no el archivo.",
+        (HOJA_MES_ANTERIOR,),
+    ),
+    (
         "medidores",
         "Medidores",
         f"Usa {ARCHIVO_MEDIDAS_SAE}, el SoC del periodo y la hoja "
@@ -1116,13 +1129,14 @@ SECCIONES_PAGOS = (
     (
         "prorrata_retiros",
         HOJA_PRORRATA_RETIROS,
-        f"Usa la hoja 'Prorrata 15min' del Excel de {CARPETA_PRORRATA_RETIROS}/ y las dos hojas de calculo.",
+        f"Importa la hoja 'Prorrata 15min' del Excel de {CARPETA_PRORRATA_RETIROS}/ y la reparte con las dos hojas de calculo. Si el Excel ya no esta, usa la prorrata de la propia hoja.",
         (HOJA_PRORRATA_RETIROS,),
     ),
     (
         "resumen",
         HOJA_RESUMEN,
-        "Consolida por empresa cuanto RECIBE, PAGA y su NETO.",
+        f"Consolida por empresa cuanto RECIBE, PAGA y su NETO. La prorrata sale "
+        f"de la hoja '{HOJA_PRORRATA_RETIROS}', no del Excel de origen.",
         (HOJA_RESUMEN,),
     ),
 )

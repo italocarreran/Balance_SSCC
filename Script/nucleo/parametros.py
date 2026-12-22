@@ -193,6 +193,10 @@ FMA_CON_CTF = False
 # misma version del maestro y no vuelve a abrir Centrales.xlsx.
 HOJA_CENTRALES = "Centrales"
 
+# La ultima ventana del mes anterior (la ventana 0), importada del 11_ de
+# ese mes: ver hoja_mes_anterior.py.
+HOJA_MES_ANTERIOR = "Mes anterior"
+
 # La columna que se agrega al importar una hoja que trae los nombres de
 # OTRO origen (la unidad del FD, el nombre de las ofertas): el nombre
 # Balance_BESS de esa central, ya homologado con el Diccionario. Asi
@@ -225,6 +229,7 @@ ORDEN_HOJAS_SALIDA = (
     HOJA_CMG,
     HOJA_OFERTAS_SSCC,
     HOJA_MEDIDORES,
+    HOJA_MES_ANTERIOR,
     HOJA_CENTRALES,
 )
 
