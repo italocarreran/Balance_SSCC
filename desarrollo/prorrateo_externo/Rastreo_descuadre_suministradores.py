@@ -85,6 +85,8 @@ TIPOS_EN_EXCEL = {
 TOL_PRORRATA = 1e-6   # tolerancia para "la prorrata suma 1"
 TOL_PLATA = 1.0       # pesos: diferencias menores no se listan
 MAX_FILAS_DETALLE = 5000
+# Los CSV traen textos con comas entre comillas (ej. "HIPERMERCADOS TOTTUS S.A,").
+OPC_CSV = "header=true, all_varchar=true, quote='\"', escape='\"'"
 
 
 def q(nombre):
@@ -139,14 +141,14 @@ def main():
     partes = [f"SELECT {sel}, 'mes' AS origen FROM read_parquet({lit(RET_PARQUET)})"]
     if existe(CSV_PRORRATA_MES_ANTERIOR):
         cols_ant = columnas(con, f"SELECT * FROM read_csv_auto({lit(CSV_PRORRATA_MES_ANTERIOR)}, "
-                                 "header=true, all_varchar=true)")
+                                 f"{OPC_CSV})")
         llave_ant = buscar_col(cols_ant, "clave", "medidor")
         partes.append(
             f"""SELECT TRY_CAST("Cuarto de Hora" AS INTEGER) AS qh, CAST(Suministrador AS VARCHAR) AS sumi,
                    TRY_CAST(NULLIF(trim(Medida_kWh), '') AS DOUBLE) AS kwh,
                    TRY_CAST(NULLIF(trim(Prorrata), '') AS DOUBLE) AS prorrata,
                    CAST({q(llave_ant) if llave_ant else "NULL"} AS VARCHAR) AS clave, 'mes anterior' AS origen
-                FROM read_csv_auto({lit(CSV_PRORRATA_MES_ANTERIOR)}, header=true, all_varchar=true)""")
+                FROM read_csv_auto({lit(CSV_PRORRATA_MES_ANTERIOR)}, {OPC_CSV})""")
         info(f"Retiros: {RET_PARQUET} + {CSV_PRORRATA_MES_ANTERIOR}")
     else:
         info(f"Retiros: {RET_PARQUET} (sin prorrata del mes anterior)")
@@ -202,7 +204,7 @@ def main():
         nueve_arch = con.execute(f"""
         SELECT CAST(Suministrador AS VARCHAR) AS Suministrador, CAST(Tipo_pago AS VARCHAR) AS Tipo,
                SUM(TRY_CAST(pago AS DOUBLE)) AS nueve_archivo
-        FROM read_csv_auto({lit(OUT_PAGO_RETIROS_CSV)}, header=true, all_varchar=true)
+        FROM read_csv_auto({lit(OUT_PAGO_RETIROS_CSV)}, {OPC_CSV})
         GROUP BY 1, 2
         """).fetchdf()
     else:
