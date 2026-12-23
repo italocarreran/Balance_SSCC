@@ -7967,3 +7967,13 @@ punta: fórmulas de BX y BZ en la hoja. Suite completa OK.
 las cinco hojas dan idénticas; nombre corregido; recalculador). Caso
 sintético de noviembre con ventana 0, código anterior contra este: las cinco
 hojas idénticas. Suite completa OK (640). Falta en Windows con 2611 real.
+
+## 2026-12-23 — Actualizar desde GitHub: una revisión que falla no deja marcada la anterior
+
+- Si se revisaba una rama y después la descarga de otra fallaba, el botón
+  quedaba habilitado con los archivos de la primera, sin mostrarlos en la
+  lista, y podía escribirlos. Ahora `revisar()` olvida lo anterior al partir.
+  Lo encontró la revisión automática del PR 17 de Abby, que copió esta
+  herramienta; allá está el mismo arreglo.
+
+**Verificación:** prueba nueva en `test_actualizar_github.py`.
