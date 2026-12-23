@@ -157,6 +157,16 @@ class TestVentana(unittest.TestCase):
         self.v.alternar("Script/")
         self.assertIn("Script/nucleo/nuevo.py", self.v.marcados)
 
+    def test_si_falla_la_revision_no_queda_marcada_la_anterior(self):
+        def sin_red(rama):
+            raise OSError("sin red")
+        with mock.patch.object(self.m, "bajar_zip", sin_red), \
+                mock.patch.object(self.m.messagebox, "showerror"):
+            self.v.revisar()
+            self._esperar(lambda: not self.v.ocupado)
+        self.assertEqual(self.v.marcados, set())
+        self.assertEqual(str(self.v.btn_aplicar.cget("state")), "disabled")
+
 
 if __name__ == "__main__":
     unittest.main()
