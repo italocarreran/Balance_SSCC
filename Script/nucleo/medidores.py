@@ -425,7 +425,8 @@ def construir_ofertas_sscc(
 
 
 def completar_ofertas_en_medidores(
-    df_medidores, df_wxy, df_resumen_ventana, diccionario, registrar=print
+    df_medidores, df_wxy, df_resumen_ventana, diccionario, registrar=print,
+    final_pendiente=None,
 ):
     """
     Devuelve una copia de Medidores con las tres columnas que salen de
@@ -464,7 +465,11 @@ def completar_ofertas_en_medidores(
     # siguiente, ver construir_resumen_ventana_oferta): sus filas quedan
     # con T = 0, sin aviso. No se paga en ninguna de las dos hojas
     # (VENTANA_FINAL_PENDIENTE).
-    if VENTANA_FINAL_PENDIENTE and sin_match_t:
+    # En un mes anterior a la regla (final_pendiente=False) si tiene que
+    # estar: si falta, la hoja Ofertas SSCC es vieja y se avisa.
+    if final_pendiente is None:
+        final_pendiente = VENTANA_FINAL_PENDIENTE
+    if final_pendiente and sin_match_t:
         ventana = pd.to_numeric(df["Ventana"], errors="coerce")
         en_resumen = pd.to_numeric(df_resumen_ventana["Ventana T"], errors="coerce")
         ultima = ventana.max()

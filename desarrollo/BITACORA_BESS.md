@@ -12,6 +12,10 @@ Desde 2026-10-06 la bitácora está separada en dos: esta, del BESS (`Balance_BE
 
 ## Pendientes abiertos
 
+- **Última ventana en meses anteriores a octubre 2026 (2026-12-26):** correr
+  la reliquidación de junio (2606) en Windows, regenerando Ofertas SSCC, y
+  ver que la ventana 30 se pague parcial.
+
 - **Planilla autocontenida (2026-12-22):** correr 2611 real en Windows y
   confirmar que la hoja 'Mes anterior' se crea y que los montos no cambian.
 
@@ -7977,3 +7981,21 @@ hojas idénticas. Suite completa OK (640). Falta en Windows con 2611 real.
   herramienta; allá está el mismo arreglo.
 
 **Verificación:** prueba nueva en `test_actualizar_github.py`.
+
+## 2026-12-26 — La última ventana pendiente rige desde octubre 2026 (reliquidar junio)
+
+- Al preparar la reliquidación de junio (2606): `VENTANA_FINAL_PENDIENTE` no
+  miraba el mes, así que cualquier mes anterior a octubre corrido con `main`
+  dejaba su última ventana (la 30 en junio) en 0, sin que julio la pague
+  (julio paga solo su parte de la ventana 0).
+- `parametros.PRIMER_MES_VENTANA_FINAL_PENDIENTE = (2026, 10)` y
+  `ventana_final_pendiente(anio, mes)`. `generar_pagos_bess` la calcula del
+  AAMM del caso y la pasa a E Costos, RE545, el Impacto FD y
+  `completar_ofertas_en_medidores`; el resumen de Ofertas SSCC usa su año y
+  mes. Octubre en adelante no cambia. Sin AAMM, la regla vigente.
+- En un mes así hay que regenerar la hoja Ofertas SSCC antes del cálculo: si
+  viene de antes, sin la última ventana, sale el aviso de "no encontraron su
+  grupo central+ventana".
+- Falta: correr junio real en Windows.
+
+**Verificación:** 5 pruebas nuevas en `test_re545_ultima_ventana.py`.

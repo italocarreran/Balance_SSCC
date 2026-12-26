@@ -525,6 +525,7 @@ def completar_calculo_e_costos_grupos(
     df_fd_csf,
     df_fd_cpf,
     registrar=print,
+    final_pendiente=None,
 ):
     """
     Etapas 2, 3 y 4 de "Calculo E Costos": agrega L, N, O, R, S,
@@ -645,7 +646,9 @@ def completar_calculo_e_costos_grupos(
     df["AY"], df["AZ"], df["BA"] = calcular_valorizacion(
         df, registrar=registrar
     )
-    df["BC"] = calcular_monto_a_compensar(df, registrar=registrar)
+    df["BC"] = calcular_monto_a_compensar(
+        df, registrar=registrar, final_pendiente=final_pendiente
+    )
 
     participa = int(df["L"].sum())
     registrar(

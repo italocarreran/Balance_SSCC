@@ -83,7 +83,8 @@ def calcular_bv_re545(df_re545, inicio_ventana=INICIO_VENTANA):
 
 
 def construir_resumen_ventanas_re545(
-    df_re545, resumen_ventana_oferta, dic_capacidad, registrar=print
+    df_re545, resumen_ventana_oferta, dic_capacidad, registrar=print,
+    final_pendiente=None,
 ):
     """
     Arma la tabla AW:BG (una fila por central + ventana de
@@ -96,7 +97,12 @@ def construir_resumen_ventanas_re545(
     dic_capacidad: central -> "Capacidad (MWh)"
     (construir_dic_resumen_capacidad) -- es el VLOOKUP con indice 4
     de BC, que NO es la Pmax.
+    final_pendiente: False en un mes anterior a VENTANA_FINAL_PENDIENTE
+    (parametros.ventana_final_pendiente); None, la regla vigente.
     """
+
+    if final_pendiente is None:
+        final_pendiente = VENTANA_FINAL_PENDIENTE
 
     base = (
         resumen_ventana_oferta[["Central", "Ventana T", "Completa"]]
@@ -205,7 +211,7 @@ def construir_resumen_ventanas_re545(
         ).min(axis=1)
         * tabla["AY"]
     )
-    if VENTANA_FINAL_PENDIENTE:
+    if final_pendiente:
         # La ultima del MES (la de Medidores), no la de esta tabla: desde
         # 2026-11-19 el resumen de Ofertas ya no la trae, y la mayor de
         # la tabla seria la penultima, que si se paga.
