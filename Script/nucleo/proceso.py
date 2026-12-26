@@ -53,6 +53,7 @@ from .parametros import (
     HOJA_CALCULO_ECOSTOS, HOJA_CALCULO_RE545,
     HOJA_CMG, HOJA_FD, HOJA_FMA, HOJA_MEDIDORES, HOJA_MES_ANTERIOR,
     HOJA_OFERTAS_SSCC, HOJA_PRORRATA_RETIROS, HOJA_RESUMEN_BESS, HOJA_SUBASTAS,
+    VENTANA_FINAL_PENDIENTE, ventana_final_pendiente,
 )
 from .prorrata_retiros import (
     buscar_archivo_prorrata, construir_prorrata_retiros,
@@ -808,6 +809,7 @@ def calcular_hoja_re545(
     df_medidores, mapa_barra, dic_cmg, df_subastas, df_fd_csf, df_fd_cpf,
     tablas_fma, diccionario, dic_capacidad,
     dic_eficiencia, df_resumen_ventana, dic_factor, registrar=print,
+    final_pendiente=None,
 ):
     """
     Calculo RE545 entero, de las entradas ya leidas: (hoja renombrada,
@@ -848,7 +850,7 @@ def calcular_hoja_re545(
     # que es el mismo dato y una cuenta menos.
     df_resumen_re545 = construir_resumen_ventanas_re545(
         df_re545_base, df_resumen_ventana, dic_capacidad,
-        registrar=registrar,
+        registrar=registrar, final_pendiente=final_pendiente,
     )
 
     registrar("  Calculo RE545: Componente 1 y Componente 2 (BI:CE)...")
@@ -867,7 +869,7 @@ def calcular_hoja_re545(
     registrar("  Calculo RE545: Impacto FD (mismo calculo con FD = 1)...")
     df_impacto_re545 = impacto_fd_re545(
         df_re545_base, df_subastas_re545, df_resumen_ventana,
-        dic_capacidad, dic_factor,
+        dic_capacidad, dic_factor, final_pendiente=final_pendiente,
     )
 
     df_re545 = renombrar_calculo_re545(df_re545_base)
@@ -1243,11 +1245,21 @@ def generar_pagos_bess(
                 rutas, registrar=registrar
             )
 
+    # La ultima ventana del mes: pendiente, o parcial dentro del mes si
+    # se reliquida uno anterior a esa regla.
+    final_pendiente = ventana_final_pendiente(mes_anterior.anio, mes_anterior.mes)
+
     if quiere_calculo:
+
+        if VENTANA_FINAL_PENDIENTE and not final_pendiente:
+            registrar(
+                "  Mes anterior a octubre de 2026: su ultima ventana se paga "
+                "parcial dentro del mes, no queda pendiente."
+            )
 
         df_medidores, _ = completar_ofertas_en_medidores(
             df_medidores, df_wxy, df_resumen_ventana, diccionario,
-            registrar=registrar,
+            registrar=registrar, final_pendiente=final_pendiente,
         )
 
         # Ventana 0 completa (desde PRIMER_MES_VENTANA_0_COMPLETA): las
@@ -1343,6 +1355,7 @@ def generar_pagos_bess(
             diccionario=diccionario,
             dic_capacidad=dic_capacidad, dic_eficiencia=dic_eficiencia,
             df_resumen_ventana=df_resumen_ventana, dic_factor=dic_factor,
+            final_pendiente=final_pendiente,
         )
         if quiere_ecostos:
             en_paralelo = _re545_en_otro_proceso(entradas_re545, registrar)
@@ -1373,12 +1386,14 @@ def generar_pagos_bess(
         df_ecostos_base = completar_calculo_e_costos_grupos(
             df_ecostos, df_subastas, dic_factor,
             diccionario, df_fd_csf, df_fd_cpf,
-            registrar=registrar,
+            registrar=registrar, final_pendiente=final_pendiente,
         )
         # Cuadro N° 5, Impacto FD (obs. O2026-0053465): el mismo calculo
         # con FD = 1, para mostrar por central + ventana lo que descuenta.
         registrar("  Calculo E Costos: Impacto FD (mismo calculo con FD = 1)...")
-        df_impacto_ecostos = impacto_fd_e_costos(df_ecostos_base, dic_factor)
+        df_impacto_ecostos = impacto_fd_e_costos(
+            df_ecostos_base, dic_factor, final_pendiente=final_pendiente
+        )
         df_ecostos = renombrar_calculo_e_costos(df_ecostos_base)
 
     avanzar(70)

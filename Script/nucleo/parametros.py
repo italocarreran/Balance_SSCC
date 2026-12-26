@@ -29,6 +29,25 @@ INICIO_VENTANA = 10
 # Ofertas SSCC (construir_resumen_ventana_oferta).
 VENTANA_FINAL_PENDIENTE = True
 
+# El primer mes con esa regla. Un mes anterior que se corre de nuevo (una
+# reliquidacion) paga su ultima ventana parcial dentro del mes, como en su
+# definitivo: el mes siguiente ya pago solo su propia parte, asi que lo que
+# quede pendiente no se pagaria nunca.
+PRIMER_MES_VENTANA_FINAL_PENDIENTE = (2026, 10)
+
+
+def ventana_final_pendiente(anio=None, mes=None):
+    """
+    True si la ultima ventana de ese mes queda para el mes siguiente. Sin
+    periodo, la regla vigente (VENTANA_FINAL_PENDIENTE).
+    """
+
+    if anio is None or mes is None:
+        return VENTANA_FINAL_PENDIENTE
+    return VENTANA_FINAL_PENDIENTE and (
+        (anio, mes) >= PRIMER_MES_VENTANA_FINAL_PENDIENTE
+    )
+
 # Desde este mes la ventana 0 es la ultima ventana del mes anterior, que
 # quedo pendiente alla: se paga completa (24 h). Pedido del usuario
 # (2026-12-09): "para noviembre tiene que tomar la ultima ventana de

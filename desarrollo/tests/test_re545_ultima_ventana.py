@@ -20,7 +20,7 @@ CENTRAL, BARRA = "SAE-DEMO", "B-DEMO"
 silencio = lambda *a, **kw: None  # noqa: E731
 
 
-def _edisp(ventana, ultima_del_mes=None):
+def _edisp(ventana, ultima_del_mes=None, final_pendiente=None):
     filas, dic_cmg = [], {}
     for h in (10, 11):
         for q in range(4):
@@ -47,7 +47,9 @@ def _edisp(ventana, ultima_del_mes=None):
         # resumen de Ofertas ya no (2026-11-19).
         re = pd.concat([re, re.iloc[[-1]].assign(T=ultima_del_mes)], ignore_index=True)
     oferta = pd.DataFrame([{"Central": CENTRAL, "Ventana T": ventana, "Oferta": 8, "Completa": 1}])
-    res = construir_resumen_ventanas_re545(re, oferta, {k: 40.0}, registrar=silencio)
+    res = construir_resumen_ventanas_re545(
+        re, oferta, {k: 40.0}, registrar=silencio, final_pendiente=final_pendiente
+    )
     return float(pd.to_numeric(res.iloc[0]["Edisp_T"]))
 
 
@@ -142,3 +144,62 @@ class UltimaVentanaOfertas(unittest.TestCase):
         with mock.patch.object(ofertas_sscc, "VENTANA_FINAL_PENDIENTE", False):
             self.assertEqual(list(self._resumen()["Ventana T"]), [0, 30, 31])
 
+
+
+class MesAnteriorALaRegla(unittest.TestCase):
+    """
+    Reliquidar un mes anterior a octubre de 2026 (junio 2606): su ultima
+    ventana se paga parcial dentro del mes. Julio pago solo su parte, asi
+    que si quedara pendiente no se pagaria nunca.
+    """
+
+    def test_desde_que_mes(self):
+        from Script.nucleo.parametros import ventana_final_pendiente
+
+        self.assertFalse(ventana_final_pendiente(2026, 6))
+        self.assertFalse(ventana_final_pendiente(2026, 9))
+        self.assertTrue(ventana_final_pendiente(2026, 10))
+        self.assertTrue(ventana_final_pendiente(2027, 1))
+        self.assertTrue(ventana_final_pendiente())
+
+    def test_ofertas_de_junio_trae_la_30(self):
+        from Script.nucleo.ofertas_sscc import construir_resumen_ventana_oferta
+
+        def ventanas(anio, mes):
+            res = construir_resumen_ventana_oferta(
+                ["SAE-X"] * 2, [29, 30], [96, 60], registrar=silencio,
+                anio=anio, mes=mes,
+            )
+            return list(res["Ventana T"]), list(res["Completa"])
+
+        self.assertEqual(ventanas(2026, 6), ([29, 30], [1, 1]))
+        self.assertEqual(ventanas(2026, 11), ([29], [1]))
+
+    def test_e_costos_paga_la_ultima(self):
+        from Script.nucleo import ecostos_valorizacion as ev
+
+        df = pd.DataFrame({
+            "clave": ["SAE-X"] * 2, "Copia_Ventana": [29, 30],
+            "BA": [100.0, 50.0], "U": [0.0] * 2,
+        })
+        monto = ev.calcular_monto_a_compensar(
+            df, registrar=silencio, final_pendiente=False
+        )
+        self.assertEqual(list(monto), [100.0, 50.0])
+
+    def test_re545_paga_la_ultima(self):
+        self.assertGreater(_edisp(30, final_pendiente=False), 0.0)
+
+    def test_ofertas_vieja_sin_la_ultima_se_avisa(self):
+        from Script.nucleo import medidores
+
+        df = pd.DataFrame({"clave": ["SAE-X"] * 2, "Ventana": [29, 30]})
+        resumen = pd.DataFrame({
+            "Central": ["SAE-X"], "Ventana T": [29], "Oferta": [96], "Completa": [1],
+        })
+        with mock.patch.object(medidores, "calcular_r", return_value=(pd.Series([1, 1]), [])), \
+                mock.patch.object(medidores, "calcular_s", return_value=pd.Series([0, 0])):
+            _, avisos = medidores.completar_ofertas_en_medidores(
+                df, None, resumen, None, registrar=silencio, final_pendiente=False
+            )
+        self.assertEqual(len(avisos), 1)

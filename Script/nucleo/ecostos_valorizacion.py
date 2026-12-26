@@ -171,7 +171,9 @@ def calcular_valorizacion(df_ecostos, registrar=print):
     return ay, az, ay + az
 
 
-def calcular_monto_a_compensar(df_ecostos, registrar=print):
+def calcular_monto_a_compensar(
+    df_ecostos, registrar=print, final_pendiente=None,
+):
     """
     Replica BC ("Monto a compensar"): por grupo (central + ciclo),
     (suma de BA - suma de U) / cantidad de filas del grupo, nunca
@@ -181,7 +183,12 @@ def calcular_monto_a_compensar(df_ecostos, registrar=print):
     La ultima ventana del mes (el mayor Copia_Ventana de la hoja, que
     trae todas las filas de Medidores) queda en 0: se paga el mes
     siguiente (VENTANA_FINAL_PENDIENTE, obs. O2026-0052718).
+    final_pendiente: False en un mes anterior a esa regla
+    (parametros.ventana_final_pendiente); None, la regla vigente.
     """
+
+    if final_pendiente is None:
+        final_pendiente = VENTANA_FINAL_PENDIENTE
 
     grupo = _grupo(df_ecostos)
 
@@ -194,7 +201,7 @@ def calcular_monto_a_compensar(df_ecostos, registrar=print):
 
     monto = ((suma_ba - suma_u) / cantidad).clip(lower=0.0)
 
-    if VENTANA_FINAL_PENDIENTE:
+    if final_pendiente:
         ventana = pd.to_numeric(df_ecostos["Copia_Ventana"], errors="coerce")
         ultima = ventana.max()
         pendiente = ventana.eq(ultima) & ventana.notna()

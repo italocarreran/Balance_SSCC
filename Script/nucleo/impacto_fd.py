@@ -106,7 +106,7 @@ def _tabla(real, con_fd_1, nombre_ventana):
     )
 
 
-def impacto_fd_e_costos(df_ecostos, dic_factor):
+def impacto_fd_e_costos(df_ecostos, dic_factor, final_pendiente=None):
     """
     Cuadro N° 5 de Calculo E Costos. df_ecostos: la hoja con nombres
     internos, ya completa (completar_calculo_e_costos_grupos).
@@ -121,7 +121,9 @@ def impacto_fd_e_costos(df_ecostos, dic_factor):
     df["AY"], df["AZ"], df["BA"] = calcular_valorizacion(
         df, registrar=_silencio
     )
-    df["BC"] = calcular_monto_a_compensar(df, registrar=_silencio)
+    df["BC"] = calcular_monto_a_compensar(
+        df, registrar=_silencio, final_pendiente=final_pendiente
+    )
 
     return _tabla(
         _por_grupo(df_ecostos, "Copia_Ventana", "BC"),
@@ -132,7 +134,7 @@ def impacto_fd_e_costos(df_ecostos, dic_factor):
 
 def impacto_fd_re545(
     df_re545, df_subastas_re545, df_resumen_ventana, dic_capacidad,
-    dic_factor,
+    dic_factor, final_pendiente=None,
 ):
     """
     Cuadro de Impacto FD de Calculo RE545. df_re545: la hoja con nombres
@@ -151,6 +153,7 @@ def impacto_fd_re545(
         df[interno] = serie
     resumen = construir_resumen_ventanas_re545(
         df, df_resumen_ventana, dic_capacidad, registrar=_silencio,
+        final_pendiente=final_pendiente,
     )
     for interno, serie in calcular_componentes_re545(
         df, resumen, dic_factor, registrar=_silencio,

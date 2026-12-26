@@ -15,6 +15,7 @@ from .lectura import (
 from .lector import leer_excel
 from .parametros import (
     COLUMNA_CENTRAL, HOJA_OFERTAS_SSCC, INICIO_VENTANA, VENTANA_FINAL_PENDIENTE,
+    ventana_final_pendiente,
 )
 from .utiles import (
     ErrorEntrada, _es_numero, _texto_seguro, _tiene_valor, _valor_clave,
@@ -978,7 +979,8 @@ def construir_resumen_ventana_oferta(
     # usuario (2026-11-19): que no aparezca en la hoja; queda hasta la
     # 30 en un mes de 31 dias, hasta la 29 en uno de 30. Sus filas de
     # Medidores quedan con T = 0 (ver completar_ofertas_en_medidores).
-    if VENTANA_FINAL_PENDIENTE:
+    # Un mes anterior a la regla (reliquidacion) la conserva.
+    if VENTANA_FINAL_PENDIENTE and ventana_final_pendiente(anio, mes):
         ultima = (resumen["Ventana T"] - ultima_ventana).abs() < 1e-6
         if ultima.any():
             resumen = resumen[~ultima].reset_index(drop=True)
