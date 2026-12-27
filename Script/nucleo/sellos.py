@@ -37,7 +37,7 @@ def _config():
     return config
 
 
-def carpeta_del_caso(carpeta_caso, aamm):
+def carpeta_del_caso(carpeta_caso, aamm, raiz_config=None):
     """__config__/AAAA/MM Mes/Balance BESS/<nombre del caso>_<marca>."""
 
     carpeta_caso = Path(carpeta_caso)
@@ -47,7 +47,7 @@ def carpeta_del_caso(carpeta_caso, aamm):
         completa = str(carpeta_caso)
     marca = hashlib.sha1(completa.casefold().encode("utf-8")).hexdigest()[:8]
     nombre = re.sub(r'[<>:"/\\|?*]', "_", carpeta_caso.name or "caso")
-    return _config().carpeta_del_mes(aamm) / f"{nombre}_{marca}"
+    return _config().carpeta_del_mes(aamm, raiz_config) / f"{nombre}_{marca}"
 
 
 def _aamm_del_libro(ruta_libro):
@@ -57,12 +57,14 @@ def _aamm_del_libro(ruta_libro):
     return hallado.group(1) if hallado else None
 
 
-def ruta_sellos(ruta_libro):
+def ruta_sellos(ruta_libro, raiz_config=None):
     """__config__/AAAA/MM Mes/Balance BESS/<caso>/sellos_<libro>.json."""
 
     ruta_libro = Path(ruta_libro)
     return (
-        carpeta_del_caso(_carpeta_del_mes(ruta_libro), _aamm_del_libro(ruta_libro))
+        carpeta_del_caso(
+            _carpeta_del_mes(ruta_libro), _aamm_del_libro(ruta_libro), raiz_config
+        )
         / f"sellos_{ruta_libro.stem}.json"
     )
 
@@ -130,16 +132,13 @@ def mover_sellos_antiguos(ruta_libro, ruta_libro_antigua=None):
         pass
 
 
-def leer_sellos(ruta_libro):
-    """{hoja: instante (segundos, como st_mtime)}; {} si no hay."""
+def _leer_archivo(ruta):
+    """{hoja: instante} de un archivo de sellos; None si no se puede leer."""
 
-    datos = None
-    for ruta in [ruta_sellos(ruta_libro)] + rutas_sellos_antiguas(ruta_libro):
-        try:
-            datos = json.loads(ruta.read_text(encoding="utf-8"))
-            break
-        except (OSError, ValueError):
-            continue
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
     if not isinstance(datos, dict):
         return {}
     return {
@@ -147,6 +146,30 @@ def leer_sellos(ruta_libro):
         for hoja, valor in datos.items()
         if isinstance(valor, (int, float))
     }
+
+
+def leer_sellos(ruta_libro):
+    """
+    {hoja: instante (segundos, como st_mtime)}; {} si no hay.
+
+    De cada hoja vale el sello mas nuevo entre __config__ y las de antes
+    (config.CARPETAS_ANTERIORES), donde quedaron los de meses ya corridos.
+    """
+
+    sellos = _leer_archivo(ruta_sellos(ruta_libro))
+    for anterior in _config().CARPETAS_ANTERIORES:
+        otros = _leer_archivo(ruta_sellos(ruta_libro, anterior))
+        if otros is not None:
+            sellos = dict(sellos or {})
+            for hoja, valor in otros.items():
+                sellos[hoja] = max(valor, sellos.get(hoja, valor))
+    if sellos is not None:
+        return sellos
+    for ruta in rutas_sellos_antiguas(ruta_libro):
+        sellos = _leer_archivo(ruta)
+        if sellos is not None:
+            return sellos
+    return {}
 
 
 def sellar(ruta_libro, hojas, instante=None):

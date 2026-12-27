@@ -48,12 +48,15 @@ PATRON_PLANILLA = "11_PAGOS_BESS_*.xlsx"
 # ------------------------------------------------------------
 
 def carpeta_config():
-    """El __config__ mas cercano hacia arriba, o esta misma carpeta."""
+    """El __config__ mas cercano hacia arriba (el del balance o, si
+    todavia no esta, el de Revisor_Relq/); si no hay, esta misma carpeta."""
 
     carpeta = Path(__file__).resolve().parent
-    for candidata in (carpeta, *carpeta.parents):
-        if (candidata / "__config__").is_dir():
-            return candidata / "__config__"
+    for arriba in (carpeta, *carpeta.parents):
+        for candidata in (arriba / "Revisor_Relq" / "__config__",
+                          arriba / "__config__"):
+            if candidata.is_dir():
+                return candidata
     return carpeta
 
 

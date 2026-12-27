@@ -316,6 +316,12 @@ importable como cualquier módulo.
 
 ## `Script/config.py`
 
+- **Qué `__config__` usa** (`carpetas_de_config`, 2026-12-27): la de adentro
+  de esta carpeta. Las de antes (`CARPETAS_ANTERIORES`: la de al lado y la de
+  `Revisor_Relq/`) solo se leen: `traer_de_antes` copia tokens y listas de
+  las Herramientas, `seccion_usuario` los ajustes, y `leer_sellos` toma de
+  cada hoja el sello más nuevo entre todas.
+
 - **Qué hace:** es el único lugar del proyecto que lee y escribe
   `config.json` (que vive en la raíz, junto a `Balance_BESS.py`, y no se
   versiona).
