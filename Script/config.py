@@ -309,7 +309,10 @@ def clave_api(cual):
         if valor:
             break
     if not valor:
-        for ruta in (RUTA_CONFIG, RUTA_CONFIG_ANTIGUA):
+        for ruta in (
+            RUTA_CONFIG, *(c / "config.json" for c in CARPETAS_ANTERIORES),
+            RUTA_CONFIG_ANTIGUA,
+        ):
             viejas = _leer_json(ruta)[0].get(SECCION_CLAVES, {})
             valor = _limpio(viejas.get(cual) if isinstance(viejas, dict) else "")
             if valor:
@@ -350,6 +353,7 @@ def migrar_tokens():
 
     viejas = {}
     origenes = [(c / "tks.json", SECCION_TOKENS) for c in CARPETAS_ANTERIORES]
+    origenes += [(c / "config.json", SECCION_CLAVES) for c in CARPETAS_ANTERIORES]
     origenes += [(RUTA_CONFIG_ANTIGUA, SECCION_CLAVES), (RUTA_CONFIG, SECCION_CLAVES)]
     for ruta, nombre_seccion in origenes:
         seccion_vieja = _leer_json(ruta)[0].get(nombre_seccion, {})

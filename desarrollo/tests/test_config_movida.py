@@ -52,6 +52,17 @@ class TestConfigMovida(unittest.TestCase):
         self.assertEqual(
             json.loads((self.revisor / "tks.json").read_text("utf-8")), datos)
 
+    def test_tokens_en_claves_api_de_una_de_antes(self):
+        for carpeta, clave in ((self.revisor, "prmte"),
+                               (self.al_lado, "generacion_real")):
+            _escribir(carpeta / "config.json", {"claves_api": {clave: "X" + clave}})
+        self.assertEqual(config.clave_api("prmte"), "Xprmte")
+        config.traer_de_antes()
+        self.assertEqual(
+            json.loads((self.nueva / "tks.json").read_text("utf-8")),
+            {"coordinador": {"prmte": "Xprmte",
+                             "generacion_real": "Xgeneracion_real"}})
+
     def test_los_tokens_de_adentro_mandan(self):
         _escribir(self.nueva / "tks.json", {"coordinador": {"prmte": "NUEVO"}})
         _escribir(self.al_lado / "tks.json", {
