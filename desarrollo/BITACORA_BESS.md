@@ -7977,3 +7977,19 @@ hojas idénticas. Suite completa OK (640). Falta en Windows con 2611 real.
   herramienta; allá está el mismo arreglo.
 
 **Verificación:** prueba nueva en `test_actualizar_github.py`.
+
+## 2026-12-27 — `__config__` pasa adentro de la carpeta del balance
+
+- Reporte del usuario: el balance no encontraba las llaves de las APIs. El
+  23-12 `__config__` pasó a `Revisor_Relq/__config__` (PR 19 de Abby) y este
+  programa la seguía buscando al lado de su carpeta. Decisión de Italo: que
+  `__config__` esté dentro del balance. Ya no se comparte con el Revisor.
+- `config.carpetas_de_config`: se usa `Balance_SSCC/__config__`. La de al
+  lado y la de `Revisor_Relq/` solo se leen, para copiar lo que falte
+  (tokens, ajustes, listas de las Herramientas); no hay que mover nada.
+- Los sellos no se copian: de cada hoja vale el más nuevo entre las tres. Sin
+  eso, los meses ya corridos usarían la fecha del libro.
+- Las cuatro herramientas que buscan `__config__` hacia arriba encuentran la
+  de adentro; si todavía no existe, miran también en `Revisor_Relq/`.
+
+**Verificación:** `test_config_movida.py`. Falta en el PC de Italo.

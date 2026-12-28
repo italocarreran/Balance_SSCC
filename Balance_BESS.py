@@ -94,8 +94,8 @@ entrada ni una salida del caso, son andamios del proceso.
 El calculo vive en Script/ (ver Script/__init__.py). Las dos claves de
 las APIs del Coordinador que usa Medidas NO estan en el codigo: salen
 de __config__/tks.json, y lo que recuerda la ventana de
-__config__/config.json ("modo_bess"); __config__ es la carpeta hermana
-de la de este programa (ver Script/config.py y config.ejemplo.json).
+__config__/config.json ("modo_bess"); __config__ va adentro de la carpeta
+de este programa (ver Script/config.py y config.ejemplo.json).
 """
 
 import os
@@ -452,10 +452,10 @@ def main():
         return                             # la cerraron mientras cargaba
     cartel.destroy()
 
-    # Los tokens de las APIs pasan solos a __config__/tks.json la primera
-    # vez (antes estaban en "claves_api" del config.json local). Va
+    # Los tokens de las APIs y las listas de las Herramientas pasan solos
+    # a __config__ la primera vez, desde donde estaban antes. Va
     # despues de mostrar la ventana: __config__ puede estar en red.
-    config.migrar_tokens()
+    config.traer_de_antes()
     cfg = leer_config()
 
     var_base = tk.StringVar(value=cfg.get("carpeta_base", ""))

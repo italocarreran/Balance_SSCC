@@ -65,11 +65,14 @@ TITULOS_RUTA = ("SOC PI", "RUTA SOC")
 # ------------------------------------------------------------
 
 def carpeta_config():
-    """El __config__ mas cercano hacia arriba, o esta misma carpeta."""
+    """El __config__ mas cercano hacia arriba (el del balance o, si
+    todavia no esta, el de Revisor_Relq/); si no hay, esta misma carpeta."""
 
     for carpeta in [AQUI, *AQUI.parents]:
-        if (carpeta / "__config__").is_dir():
-            return carpeta / "__config__"
+        for candidata in (carpeta / "Revisor_Relq" / "__config__",
+                          carpeta / "__config__"):
+            if candidata.is_dir():
+                return candidata
     return AQUI
 
 

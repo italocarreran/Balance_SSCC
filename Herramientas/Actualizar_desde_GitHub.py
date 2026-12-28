@@ -67,11 +67,13 @@ MARCADO, VACIO, PARCIAL = "☑", "☐", "▣"
 # ------------------------------------------------------------
 
 def carpeta_config():
-    """__config__ hermana de esta carpeta (o la mas cercana hacia arriba)."""
+    """La __config__ mas cercana hacia arriba, o la de Revisor_Relq/."""
 
     for carpeta in [AQUI, *AQUI.parents]:
-        if (carpeta / "__config__").is_dir():
-            return carpeta / "__config__"
+        for candidata in (carpeta / "Revisor_Relq" / "__config__",
+                          carpeta / "__config__"):
+            if candidata.is_dir():
+                return candidata
     return AQUI.parent / "__config__"
 
 

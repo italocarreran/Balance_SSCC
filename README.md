@@ -157,21 +157,23 @@ python Herramientas/Comparador_Versiones_15min.py
 python Herramientas/Reorganizar_Carpetas.py
 ```
 
-0. **La configuración vive en `__config__/`**, la carpeta hermana de la de
-   este programa (la misma del Revisor y los comparadores), nunca en las
-   carpetas de trabajo:
+0. **La configuración vive en `__config__/`, adentro de la carpeta de este
+   programa**, nunca en las carpetas de trabajo. No se versiona:
 
    ```
-   <raíz>/
-   ├── Balance_SSCC/        <- este programa
-   ├── Revisor_Relq/ ...
+   Balance_SSCC/
+   ├── Balance_BESS.py, Script/ ...
    └── __config__/
-       ├── config.json      <- compartido: "modo_bess", "modo_cra", "modo_15min"...
+       ├── config.json      <- lo que recuerda la ventana: "modo_bess", "modo_cra"
        ├── tks.json         <- los tokens de las APIs del Coordinador
        └── 2026/09 Septiembre/Balance BESS/<caso>/sellos_11_PAGOS_BESS_2609.json
    ```
 
-   **Solo la primera vez:** copiar `tks.ejemplo.json` como
+   Se crea sola al abrir `Balance_BESS.py`. Lo que ya estaba en la
+   `__config__/` de al lado o en la de `Revisor_Relq/` (tokens, ajustes) se
+   copia de ahí; esas dos solo se leen, porque el Revisor usa la suya.
+
+   **Solo si nunca se pegaron los tokens:** copiar `tks.ejemplo.json` como
    `__config__/tks.json` y pegar los dos tokens. Son **distintos** entre sí y
    los mismos para todo el equipo. Solo hacen falta para el botón que baja
    `Medidas_SAE.xlsx`. Si ya estaban en el `config.json` de antes (junto a
